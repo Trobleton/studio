@@ -16,6 +16,7 @@ import MidiSetupView from './components/MidiSetupView';
 import { midiEngine, ROW_META, COLOR_CHIPS } from './lib/kohadaMidi';
 import { analyzeAudioBuffer } from './lib/audioAnalyzer';
 import { buildMidiFileBytes } from './lib/midiExporter';
+import { computeCueTransitions } from './lib/transitionMath';
 
 function createEmptyShow() {
   return {
@@ -516,9 +517,15 @@ export default function App() {
 
   const isMidiConnected = !!midiOutputs.find((o) => o.id === selectedPortId);
 
-  // Compute live visual stage state at the current playhead time
+  const cueTransitions = useMemo(
+    () => computeCueTransitions(show.events, show.bpm, kohadaShow),
+    [show.events, show.bpm, kohadaShow]
+  );
+
+  // Compute live visual stage state at the current playhead time (including live cue crossfade)
   const liveStageState = useMemo(() => {
     const events = [...(show.events || [])].sort((a, b) => a.time - b.time);
+    let prevCue = null;
     let activeCue = null;
     let activeHit = null;
     let colorTint = null;
@@ -530,6 +537,7 @@ export default function App() {
     for (const ev of events) {
       if (ev.time > currentTime + 0.02) break;
       if (ev.type === 'cue') {
+        prevCue = activeCue;
         activeCue = ev;
       } else if (ev.type === 'hit') {
         if (currentTime <= ev.time + (ev.duration || 1.0)) {
@@ -569,8 +577,42 @@ export default function App() {
     };
 
     const activeSprite = resolveSprite(activeHit) || resolveSprite(activeCue);
-    return { activeCue, activeHit, activeSprite, colorTint, masterPct, blackout, whiteHouse, strobe };
-  }, [show.events, currentTime, kohadaShow]);
+    const prevSprite = !activeHit && prevCue ? resolveSprite(prevCue) : null;
+
+    // Live transition progress for the active cue
+    let isTransitioning = false;
+    let transitionProgress = 1;
+    let transitionRemainingSec = 0;
+    let transitionTotalSec = 0;
+    if (!activeHit && activeCue) {
+      const tr = cueTransitions.get(activeCue.id);
+      if (tr && tr.transitionSec > 0.05) {
+        const elapsed = currentTime - tr.startTime;
+        if (elapsed >= 0 && elapsed < tr.transitionSec) {
+          isTransitioning = true;
+          transitionProgress = Math.max(0, Math.min(1, elapsed / tr.transitionSec));
+          transitionRemainingSec = Math.max(0, tr.transitionSec - elapsed);
+          transitionTotalSec = tr.transitionSec;
+        }
+      }
+    }
+
+    return {
+      activeCue,
+      activeHit,
+      activeSprite,
+      prevSprite,
+      isTransitioning,
+      transitionProgress,
+      transitionRemainingSec,
+      transitionTotalSec,
+      colorTint,
+      masterPct,
+      blackout,
+      whiteHouse,
+      strobe,
+    };
+  }, [show.events, currentTime, kohadaShow, cueTransitions]);
 
   return (
     <div className="app-shell">
@@ -678,6 +720,7 @@ export default function App() {
               onVolumeChange={handleVolumeChange}
               onToggleMute={handleToggleMute}
               liveStageState={liveStageState}
+              cueTransitions={cueTransitions}
               hoverPreview={hoverPreview}
               onPlayPause={handlePlayPause}
               onStop={() => stopAudioInternal(true)}

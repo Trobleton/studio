@@ -154,7 +154,7 @@ function parseKohadaShowAsset(filePath) {
   }
 
   const stat = fs.statSync(filePath);
-  const tailSize = Math.min(stat.size, 2 * 1024 * 1024);
+  const tailSize = Math.min(stat.size, 3 * 1024 * 1024); // Last 3MB covers both cues: and panelPages:
   const fd = fs.openSync(filePath, 'r');
   let text = '';
   try {
@@ -171,6 +171,29 @@ function parseKohadaShowAsset(filePath) {
     idx = text.indexOf('\n  panelPages:');
     if (idx === -1) {
       throw new Error('Could not find panelPages in this Unity .asset file.');
+    }
+  }
+
+  // Parse fadeBeats & delaySpread per cue name from the `cues:` block right before `panelPages:`
+  const cueMetaByName = {};
+  const cuesIdx = text.indexOf('\n  cues:');
+  if (cuesIdx !== -1 && cuesIdx < idx) {
+    const cuesChunk = text.slice(cuesIdx + 1, idx).split(/\r?\n/);
+    let curName = null;
+    for (let i = 1; i < cuesChunk.length; i++) {
+      const l = cuesChunk[i];
+      if (l.startsWith('  - name:')) {
+        curName = cleanYamlString(l.slice(9));
+        if (curName) cueMetaByName[curName] = { fadeBeats: 4, delaySpread: 0 };
+      } else if (curName) {
+        if (l.startsWith('    fadeBeats:')) {
+          const v = parseFloat(l.slice(14));
+          if (Number.isFinite(v)) cueMetaByName[curName].fadeBeats = v;
+        } else if (l.startsWith('    delaySpread:')) {
+          const v = parseFloat(l.slice(16));
+          if (Number.isFinite(v)) cueMetaByName[curName].delaySpread = v;
+        }
+      }
     }
   }
 
@@ -265,6 +288,7 @@ function parseKohadaShowAsset(filePath) {
       const col = slot % 8;
       const cueId = p.slots[slot] || '';
       const displayName = p.slotNames[slot] || cueId || `Cue ${slot + 1}`;
+      const meta = cueMetaByName[cueId] || { fadeBeats: 4, delaySpread: 0 };
       cues.push({
         page: pageIdx,
         slot,
@@ -274,6 +298,8 @@ function parseKohadaShowAsset(filePath) {
         cueId,
         name: displayName,
         empty: !cueId && !p.slotNames[slot],
+        fadeBeats: meta.fadeBeats,
+        delaySpread: meta.delaySpread,
         sprite: resolveSprite(p.glyphs[slot], cueId),
       });
     }
@@ -282,12 +308,15 @@ function parseKohadaShowAsset(filePath) {
     for (let h = 0; h < 8; h++) {
       const hitId = p.hits[h] || '';
       const displayName = p.hitNames[h] || hitId || `HIT ${h + 1}`;
+      const meta = cueMetaByName[hitId] || { fadeBeats: 0, delaySpread: 0 };
       hits.push({
         page: pageIdx,
         index: h,
         cueId: hitId,
         name: displayName,
         empty: !hitId && !p.hitNames[h],
+        fadeBeats: meta.fadeBeats,
+        delaySpread: meta.delaySpread,
         sprite: resolveSprite(p.glyphs[32 + h], hitId),
       });
     }

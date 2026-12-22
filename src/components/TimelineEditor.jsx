@@ -54,6 +54,7 @@ export default function TimelineEditor({
   onVolumeChange,
   onToggleMute,
   liveStageState,
+  cueTransitions,
   hoverPreview,
   onPlayPause,
   onStop,
@@ -766,31 +767,69 @@ export default function TimelineEditor({
       {/* Live Stage Light Preview Strip */}
       <div className="stage-preview-strip">
         <div className="stage-preview-box">
-          <div className="stage-preview-frame">
-            <CueDiagram
-              sprite={previewTarget.sprite}
-              width={184}
-              height={100}
-              colorTint={previewTarget.colorTint}
-              masterPct={previewTarget.masterPct}
-              blackout={previewTarget.blackout}
-              whiteHouse={previewTarget.whiteHouse}
-              strobe={previewTarget.strobe}
-            />
+          <div className="stage-preview-frame" style={{ position: 'relative' }}>
+            {!hoverPreview && liveStageState?.isTransitioning && liveStageState?.prevSprite && (
+              <div style={{ position: 'absolute', inset: 3, zIndex: 1 }}>
+                <CueDiagram
+                  sprite={liveStageState.prevSprite}
+                  width={184}
+                  height={100}
+                  colorTint={previewTarget.colorTint}
+                  masterPct={previewTarget.masterPct}
+                  blackout={previewTarget.blackout}
+                  whiteHouse={previewTarget.whiteHouse}
+                />
+              </div>
+            )}
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                opacity:
+                  !hoverPreview && liveStageState?.isTransitioning && liveStageState?.prevSprite
+                    ? liveStageState.transitionProgress
+                    : 1,
+              }}
+            >
+              <CueDiagram
+                sprite={previewTarget.sprite}
+                width={184}
+                height={100}
+                colorTint={previewTarget.colorTint}
+                masterPct={previewTarget.masterPct}
+                blackout={previewTarget.blackout}
+                whiteHouse={previewTarget.whiteHouse}
+                strobe={previewTarget.strobe}
+              />
+            </div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 210 }}>
             <span
               style={{
                 fontSize: 10,
                 fontWeight: 800,
                 letterSpacing: 0.9,
-                color: hoverPreview ? '#f59e0b' : '#38bdf8',
+                color: hoverPreview
+                  ? '#f59e0b'
+                  : liveStageState?.isTransitioning
+                  ? '#fbbf24'
+                  : '#38bdf8',
               }}
             >
-              {previewTarget.mode}
+              {!hoverPreview && liveStageState?.isTransitioning
+                ? `TRANSITIONING (${Math.round(liveStageState.transitionProgress * 100)}% · ${liveStageState.transitionRemainingSec.toFixed(1)}s left)`
+                : previewTarget.mode}
             </span>
             <div style={{ fontSize: 15, fontWeight: 800, color: '#fff' }}>{previewTarget.label}</div>
             <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{previewTarget.sub}</div>
+            {!hoverPreview && liveStageState?.isTransitioning && (
+              <div className="transition-progress-track">
+                <div
+                  className="transition-progress-fill"
+                  style={{ width: `${Math.round(liveStageState.transitionProgress * 100)}%` }}
+                />
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
               <span
                 style={{
@@ -1064,9 +1103,19 @@ export default function TimelineEditor({
                   >
                     {laneEvents.map((ev) => {
                       const left = ev.time * pxPerSec;
-                      const width = Math.max(46, (ev.duration || 1.5) * pxPerSec);
+                      const tr = ev.type === 'cue' ? cueTransitions?.get(ev.id) : null;
+                      const trPx = tr ? tr.transitionSec * pxPerSec : 0;
+                      const width =
+                        ev.type === 'cue'
+                          ? Math.max(66, Math.max(trPx, (ev.duration || 1.5) * pxPerSec))
+                          : Math.max(46, (ev.duration || 1.5) * pxPerSec);
                       const isSel = selectedEventId === ev.id;
                       const isHoldable = ev.type === 'hit' || (ev.type === 'accent' && ev.accentIndex === 2);
+                      const trBadge = tr
+                        ? tr.transitionSec <= 0.01
+                          ? '⚡ SNAP'
+                          : `↗ ${tr.transitionSec.toFixed(1)}s (${tr.totalBeats}bt)`
+                        : null;
                       return (
                         <div
                           key={ev.id}
@@ -1086,9 +1135,24 @@ export default function TimelineEditor({
                             e.stopPropagation();
                             midiEngine.triggerEvent(ev);
                           }}
-                          title={`${ev.label} @ ${formatTime(ev.time)} • Drag horizontally or across tracks • Double-click to audition live`}
+                          title={
+                            tr
+                              ? `${ev.label} @ ${formatTime(ev.time)} → Full @ ${formatTime(tr.endTime)} (${tr.transitionSec.toFixed(2)}s / ${tr.totalBeats} beats${tr.overrideLabel ? ` via ${tr.overrideLabel}` : ''})`
+                              : `${ev.label} @ ${formatTime(ev.time)} • Drag horizontally or across tracks • Double-click to audition live`
+                          }
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          {/* Exact Cue Transition Fade-In Ramp & Completion Marker */}
+                          {tr && trPx >= 4 && (
+                            <>
+                              <div className="transition-ramp" style={{ width: Math.min(width, trPx) }} />
+                              <div
+                                className="transition-end-line"
+                                style={{ left: Math.min(width - 1, trPx) }}
+                                title={`Transition completes at ${formatTime(tr.endTime)}`}
+                              />
+                            </>
+                          )}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, position: 'relative', zIndex: 2 }}>
                             {width >= 96 && (ev.type === 'cue' || ev.type === 'hit') && (
                               <CueDiagram
                                 sprite={lookupEventSprite(ev)}
@@ -1100,8 +1164,8 @@ export default function TimelineEditor({
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <div className="event-block-title">{ev.label}</div>
                               <div className="event-block-sub">
-                                {ev.type === 'cue'
-                                  ? `P${(ev.page ?? 0) + 1} · #${(ev.slot ?? 0) + 1}`
+                                {tr
+                                  ? `${trBadge}${tr.overrideLabel ? ` · ${tr.overrideLabel}` : ''}`
                                   : ev.type === 'hit'
                                   ? `HOLD ${(ev.duration || 1).toFixed(1)}s`
                                   : ev.type === 'master'
@@ -1175,6 +1239,27 @@ export default function TimelineEditor({
                 <Magnet size={13} />
                 Snap to Cursor
               </button>
+
+              {selectedEvent.type === 'cue' && cueTransitions?.get(selectedEvent.id) && (() => {
+                const tr = cueTransitions.get(selectedEvent.id);
+                return (
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      padding: '3px 8px',
+                      borderRadius: 5,
+                      background: 'rgba(251, 191, 36, 0.14)',
+                      border: '1px solid rgba(251, 191, 36, 0.4)',
+                      color: '#fde68a',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {tr.transitionSec <= 0.01
+                      ? '⚡ Instant Snap (0s)'
+                      : `Transition: ${formatTime(tr.startTime)} → ${formatTime(tr.endTime)} (${tr.transitionSec.toFixed(1)}s · ${tr.totalBeats} bt${tr.overrideLabel ? ` · ${tr.overrideLabel}` : ''})`}
+                  </span>
+                );
+              })()}
 
               {(selectedEvent.type === 'hit' ||
                 (selectedEvent.type === 'accent' && selectedEvent.accentIndex === 2)) && (

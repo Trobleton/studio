@@ -253,8 +253,11 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
                       category: cue.category,
                       label: cue.name,
                       color: rm.color,
+                      fadeBeats: cue.fadeBeats ?? 4,
+                      delaySpread: cue.delaySpread ?? 0,
                       duration: 2.0,
                     };
+                    const fadeTag = (cue.fadeBeats ?? 4) <= 0 ? 'SNAP' : `${cue.fadeBeats}bt`;
                     return (
                       <div
                         key={`${cue.page}_${cue.slot}`}
@@ -271,17 +274,18 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
                             sprite: cue.sprite,
                             page: cue.page,
                             slot: cue.slot,
+                            fadeBeats: cue.fadeBeats,
                           })
                         }
                         onMouseLeave={() => onHoverPreview?.(null)}
-                        title="Drag onto any track or section • Click to audition live • Double-click to add at playhead"
+                        title={`Drag onto any track or section • Fade: ${fadeTag} • Click to audition live`}
                       >
                         <CueDiagram sprite={cue.sprite} width={136} height={74} />
                         <div className="cue-card-footer">
                           <div className="cue-card-name">{cue.name}</div>
                           <div className="cue-card-meta">
                             <span>P{cue.page + 1}·#{cue.slot + 1}</span>
-                            <span>{cue.category.slice(0, 3)}</span>
+                            <span style={{ color: fadeTag === 'SNAP' ? '#f59e0b' : '#7dd3fc' }}>{fadeTag}</span>
                           </div>
                         </div>
                       </div>

@@ -999,3 +999,46 @@ html, body, #root {
   color: #fda4af;
 }
 
+/* Cue Transition Fade Ramp & Live Progress */
+.transition-ramp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(
+    to top right,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.26) 49%,
+    rgba(0, 0, 0, 0.28) 51%,
+    rgba(0, 0, 0, 0.28) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.transition-end-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-left: 2px dashed rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.transition-progress-track {
+  width: 190px;
+  height: 5px;
+  border-radius: 99px;
+  background: #181d29;
+  border: 1px solid #273043;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.transition-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #38bdf8);
+  transition: width 0.05s linear;
+}
+
