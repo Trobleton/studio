@@ -2,17 +2,17 @@
 // Matches MidiOperatorInput.cs & CuePanelController.cs in Kohada LX
 
 export const COLOR_CHIPS = [
-  { index: 0, name: 'Red', hex: '#ef4444' },
-  { index: 1, name: 'Orange', hex: '#f97316' },
-  { index: 2, name: 'Amber', hex: '#f59e0b' },
-  { index: 3, name: 'Yellow', hex: '#eab308' },
-  { index: 4, name: 'Lime', hex: '#84cc16' },
-  { index: 5, name: 'Green', hex: '#22c55e' },
-  { index: 6, name: 'Cyan', hex: '#06b6d4' },
-  { index: 7, name: 'Blue', hex: '#3b82f6' },
-  { index: 8, name: 'Indigo', hex: '#6366f1' },
-  { index: 9, name: 'Violet', hex: '#a855f7' },
-  { index: 10, name: 'Magenta', hex: '#ec4899' },
+  { index: 0, name: 'Red', hex: '#ff0501' },
+  { index: 1, name: 'Orange', hex: '#ff7a1a' },
+  { index: 2, name: 'Amber', hex: '#ffb020' },
+  { index: 3, name: 'Green', hex: '#21c05a' },
+  { index: 4, name: 'Cyan', hex: '#1fc7d8' },
+  { index: 5, name: 'Blue', hex: '#2f6bff' },
+  { index: 6, name: 'Magenta', hex: '#e0169b' },
+  { index: 7, name: 'Purple', hex: '#7a1fe0' },
+  { index: 8, name: 'Warm White', hex: '#ffc78c' },
+  { index: 9, name: 'Cool White', hex: '#e6f0ff' },
+  { index: 10, name: 'Pink', hex: '#ff6fb5' },
   { index: 11, name: 'Color OFF', hex: '#64748b' },
 ];
 
