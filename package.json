@@ -1,0 +1,25 @@
+{
+  "name": "kohadashowstudio",
+  "version": "0.0.1",
+  "description": "DAW-style Windows lighting show programmer and one-click MIDI launcher for Kohada LX in VRChat",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "lucide-react": "^1.95.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "vite": "^8.4.5"
+  }
+}

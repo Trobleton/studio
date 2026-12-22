@@ -1,0 +1,13 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Local user config, saved shows, and personal section maps
+config.json
+shows/
+sections/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
