@@ -89,10 +89,13 @@ export class KohadaMidiEngine {
     this.output = null;
     this.selectedPortId = null;
     this.midiMap = createDefaultMidiMap();
-    this.currentPage = 0; // Tracked 0..3 for automatic page switching
+    this.currentPage = 0; // Tracked 0..maxPage for automatic page switching
+    this.maxPage = 7; // Dynamically updated when a KohadaShow .asset loads
+    this.activeFadeIndex = 3; // Tracked 0=SNAP, 1=FAST, 2=SLOW, 3=CUE DEFAULT
     this.listeners = new Set();
     this.logListeners = new Set();
     this.activeHolds = new Set();
+    this.bpmTimers = [];
   }
 
   async init() {
@@ -170,8 +173,33 @@ export class KohadaMidiEngine {
     this.midiMap = { ...createDefaultMidiMap(), ...newMap };
   }
 
+  setPageCount(count) {
+    const n = Number(count) || 4;
+    this.maxPage = Math.max(3, n - 1);
+    this.currentPage = Math.max(0, Math.min(this.maxPage, this.currentPage));
+  }
+
   setTrackedPage(pageIndex) {
-    this.currentPage = Math.max(0, Math.min(3, pageIndex));
+    this.currentPage = Math.max(0, Math.min(this.maxPage, pageIndex));
+  }
+
+  /**
+   * Ensures Kohada LX's modal Fade Override matches targetFadeIndex (0=SNAP, 1=FAST, 2=SLOW, 3=CUE DEFAULT).
+   * Returns a small delay (25ms) if a MIDI fade pulse was just sent so a subsequent cue can wait for it,
+   * or 0ms if Kohada LX is already in the desired fade mode.
+   */
+  ensureFade(targetFadeIndex) {
+    const target = Number.isInteger(targetFadeIndex)
+      ? Math.max(0, Math.min(3, targetFadeIndex))
+      : 3;
+    if (target === this.activeFadeIndex) return 0;
+    this.activeFadeIndex = target;
+    this.sendNotePulse(
+      this.midiMap.fades[target],
+      `AUTO FADE: ${FADE_PRESETS[target]?.name || target}`,
+      25
+    );
+    return 25;
   }
 
   sendNoteOn(note, velocity = 127, label = '') {
@@ -232,7 +260,7 @@ export class KohadaMidiEngine {
   }
 
   ensurePage(targetPage) {
-    const target = Math.max(0, Math.min(3, targetPage | 0));
+    const target = Math.max(0, Math.min(this.maxPage, targetPage | 0));
     let diff = target - this.currentPage;
     if (diff === 0) return 0;
 
@@ -249,6 +277,41 @@ export class KohadaMidiEngine {
     return delay;
   }
 
+  clearBpmTimers() {
+    for (const id of this.bpmTimers) {
+      clearTimeout(id);
+    }
+    this.bpmTimers = [];
+  }
+
+  /**
+   * Syncs Kohada LX's BPM by sending a precise burst of TAP MIDI pulses (K_TAP).
+   * ShowSyncCoordinator.TapTempo() clamps BPM to [40, 300] (0.1 BPM precision),
+   * resets its accumulator after >= 2.0s of silence, and locks BPM after >= 2 intervals (3+ taps).
+   * Sending 4 taps (3 intervals) gives a clean, jitter-averaged lock.
+   */
+  sendBpmTapBurst(bpm, tapCount = 4, label = '') {
+    const safeBpm = Math.max(40, Math.min(300, Math.round((Number(bpm) || 128) * 10) / 10));
+    const count = Math.max(3, Math.min(8, Math.round(Number(tapCount) || 4)));
+    const intervalMs = 60000 / safeBpm;
+    const tapNote = this.midiMap.tap;
+    const baseLabel = label || `BPM ${safeBpm}`;
+
+    this.clearBpmTimers();
+    for (let i = 0; i < count; i++) {
+      const delayMs = Math.round(i * intervalMs);
+      const fire = () => {
+        this.sendNotePulse(tapNote, `${baseLabel} (tap ${i + 1}/${count})`, 25);
+      };
+      if (delayMs === 0) {
+        fire();
+      } else {
+        const timerId = setTimeout(fire, delayMs);
+        this.bpmTimers.push(timerId);
+      }
+    }
+  }
+
   /**
    * Fires a timeline event live to Kohada LX.
    */
@@ -257,6 +320,13 @@ export class KohadaMidiEngine {
     switch (evt.type) {
       case 'cue': {
         const pageDelay = this.ensurePage(evt.page ?? 0);
+        const desiredFade = Number.isInteger(options?.desiredFadeIndex)
+          ? options.desiredFadeIndex
+          : Number.isInteger(evt.fadeOverride)
+          ? evt.fadeOverride
+          : null;
+        const fadeDelay = desiredFade !== null ? this.ensureFade(desiredFade) : 0;
+        const totalDelay = Math.max(pageDelay, fadeDelay);
         const note = m.tiles[evt.slot ?? 0];
         const fire = () => {
           this.sendNotePulse(note, `CUE: ${evt.label || `Slot ${evt.slot}`}`);
@@ -264,7 +334,7 @@ export class KohadaMidiEngine {
             setTimeout(() => this.sendNotePulse(m.go, 'GO'), 35);
           }
         };
-        if (pageDelay > 0) setTimeout(fire, pageDelay);
+        if (totalDelay > 0) setTimeout(fire, totalDelay);
         else fire();
         break;
       }
@@ -308,12 +378,17 @@ export class KohadaMidiEngine {
       }
       case 'fade': {
         const idx = evt.fadeIndex ?? 3;
+        this.activeFadeIndex = idx;
         this.sendNotePulse(m.fades[idx], `FADE: ${FADE_PRESETS[idx]?.name || idx}`);
         break;
       }
       case 'speed': {
         const idx = evt.speedIndex ?? 1;
         this.sendNotePulse(m.speeds[idx], `SPEED: ${SPEED_PRESETS[idx]?.name || idx}`);
+        break;
+      }
+      case 'bpm': {
+        this.sendBpmTapBurst(evt.bpm ?? 128, evt.taps ?? 4, evt.label || `BPM ${evt.bpm ?? 128}`);
         break;
       }
       case 'mute': {
@@ -327,6 +402,7 @@ export class KohadaMidiEngine {
         break;
       }
       case 'release': {
+        this.activeFadeIndex = 3;
         this.sendNotePulse(m.releaseAll, 'RELEASE ALL');
         break;
       }
@@ -336,6 +412,7 @@ export class KohadaMidiEngine {
   }
 
   releaseAllHolds() {
+    this.clearBpmTimers();
     for (const note of this.activeHolds) {
       this.sendNoteOff(note, 'STOP HOLD');
     }

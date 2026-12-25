@@ -57,6 +57,8 @@ function parseSpriteMeta(metaPath) {
   if (!guidMatch) return null;
   const guid = guidMatch[1].trim();
 
+  const stat = fs.statSync(pngPath);
+  const mtimeMs = Math.floor(stat.mtimeMs || Date.now());
   const { width: atlasW, height: atlasH } = readPngDimensions(pngPath);
   const spritesById = {};
   const spritesByName = {};
@@ -82,7 +84,7 @@ function parseSpriteMeta(metaPath) {
         // Unity sprite rect y=0 is at the BOTTOM; convert to top-left CSS coordinates
         const yTop = Math.max(0, atlasH - (yBottom + height));
         const name = nameM ? nameM[1].trim() : '';
-        const sprite = { guid, x, yTop, width, height, atlasW, atlasH, name };
+        const sprite = { guid, x, yTop, width, height, atlasW, atlasH, name, v: mtimeMs };
         if (idM) {
           spritesById[idM[1].trim()] = sprite;
         }
@@ -93,17 +95,56 @@ function parseSpriteMeta(metaPath) {
     }
   }
 
-  return { guid, pngPath, atlasW, atlasH, spritesById, spritesByName };
+  return {
+    guid,
+    pngPath,
+    metaPath,
+    mtimeMs,
+    atlasW,
+    atlasH,
+    spriteCount: Object.keys(spritesByName).length,
+    spritesById,
+    spritesByName,
+  };
+}
+
+/**
+ * Looks up a sprite inside a single parsed atlas by cueId / displayName.
+ */
+function findSpriteInAtlas(atlas, cueId, displayName) {
+  if (!atlas || !atlas.spritesByName) return null;
+  const candidates = [];
+  if (cueId) {
+    candidates.push(`CueDiagram_${cueId}`);
+    candidates.push(cueId);
+    const stripped = cueId.replace(/^Cue_/, '');
+    if (stripped !== cueId) {
+      candidates.push(`CueDiagram_${stripped}`);
+      candidates.push(stripped);
+    }
+  }
+  if (displayName) {
+    const clean = displayName.replace(/\s+/g, '');
+    candidates.push(`CueDiagram_${clean}`);
+    candidates.push(clean);
+  }
+  for (const key of candidates) {
+    if (atlas.spritesByName[key]) return atlas.spritesByName[key];
+  }
+  return null;
 }
 
 /**
  * Builds an index of all Kohada LX CueDiagramAtlas PNGs near the Unity .asset file.
+ * Also discovers all KohadaLXUser atlases sorted newest-first and parses an optional explicit override.
  */
-function buildDiagramIndex(assetPath) {
+function buildDiagramIndex(assetPath, options = {}) {
   const searchRoots = new Set();
   const assetDir = path.dirname(assetPath);
   searchRoots.add(assetDir);
   searchRoots.add(path.join(assetDir, 'Diagrams'));
+
+  let userRoot = null;
 
   // Walk up to find the Unity Assets folder so we also catch KohadaLXUser & Core/Presets/Diagrams
   let cur = assetDir;
@@ -111,7 +152,8 @@ function buildDiagramIndex(assetPath) {
     const base = path.basename(cur).toLowerCase();
     if (base === 'assets') {
       searchRoots.add(path.join(cur, 'KHDakaKohada', 'KohadaLX', 'Core', 'Presets', 'Diagrams'));
-      searchRoots.add(path.join(cur, 'KohadaLXUser'));
+      userRoot = path.join(cur, 'KohadaLXUser');
+      searchRoots.add(userRoot);
       break;
     }
     const parent = path.dirname(cur);
@@ -122,12 +164,18 @@ function buildDiagramIndex(assetPath) {
   const metaFiles = findAtlasMetaFiles(Array.from(searchRoots));
   const byGuid = {};
   const byCueName = {};
+  const userAtlases = [];
 
   for (const mf of metaFiles) {
     try {
       const parsed = parseSpriteMeta(mf);
       if (!parsed) continue;
       byGuid[parsed.guid] = parsed;
+      const isUserAtlas =
+        userRoot && parsed.pngPath.toLowerCase().startsWith(userRoot.toLowerCase());
+      if (isUserAtlas && parsed.spriteCount > 0) {
+        userAtlases.push(parsed);
+      }
       for (const [spName, sp] of Object.entries(parsed.spritesByName)) {
         // e.g. CueDiagram_I02_BlueAlcove -> I02_BlueAlcove
         const shortName = spName.replace(/^CueDiagram_/, '');
@@ -140,7 +188,38 @@ function buildDiagramIndex(assetPath) {
     }
   }
 
-  return { byGuid, byCueName };
+  // Sort KohadaLXUser atlases newest-first
+  userAtlases.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  // Optional explicit atlas override (accepts either .png or .png.meta)
+  let overrideAtlas = null;
+  if (options.atlasOverridePath) {
+    const raw = String(options.atlasOverridePath).trim();
+    const metaPath = raw.endsWith('.meta') ? raw : `${raw}.meta`;
+    if (fs.existsSync(metaPath)) {
+      try {
+        overrideAtlas = parseSpriteMeta(metaPath);
+        if (overrideAtlas) {
+          byGuid[overrideAtlas.guid] = overrideAtlas;
+        }
+      } catch (err) {
+        console.error('Failed parsing override atlas meta:', metaPath, err.message);
+      }
+    }
+  }
+
+  const preferLatestUserAtlas = options.preferLatestUserAtlas !== false;
+  const preferredAtlas =
+    overrideAtlas || (preferLatestUserAtlas && userAtlases.length > 0 ? userAtlases[0] : null);
+
+  return {
+    byGuid,
+    byCueName,
+    userAtlases,
+    overrideAtlas,
+    preferredAtlas,
+    preferLatestUserAtlas,
+  };
 }
 
 /**
@@ -148,7 +227,7 @@ function buildDiagramIndex(assetPath) {
  * Extracts panelPages (name, slots, slotNames, hits, hitNames, glyphs)
  * and resolves every cue/HIT to its exact in-game CueDiagramAtlas sprite rect.
  */
-function parseKohadaShowAsset(filePath) {
+function parseKohadaShowAsset(filePath, options = {}) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`File not found: ${filePath}`);
   }
@@ -174,27 +253,138 @@ function parseKohadaShowAsset(filePath) {
     }
   }
 
-  // Parse fadeBeats & delaySpread per cue name from the `cues:` block right before `panelPages:`
+  // Parse rich behavior metadata per cue name from the `cues:` block right before `panelPages:`
   const cueMetaByName = {};
   const cuesIdx = text.indexOf('\n  cues:');
   if (cuesIdx !== -1 && cuesIdx < idx) {
     const cuesChunk = text.slice(cuesIdx + 1, idx).split(/\r?\n/);
     let curName = null;
+    let inStepBeats = false;
+    let inAutopilot = false;
+
     for (let i = 1; i < cuesChunk.length; i++) {
       const l = cuesChunk[i];
       if (l.startsWith('  - name:')) {
         curName = cleanYamlString(l.slice(9));
-        if (curName) cueMetaByName[curName] = { fadeBeats: 4, delaySpread: 0 };
-      } else if (curName) {
-        if (l.startsWith('    fadeBeats:')) {
-          const v = parseFloat(l.slice(14));
-          if (Number.isFinite(v)) cueMetaByName[curName].fadeBeats = v;
-        } else if (l.startsWith('    delaySpread:')) {
-          const v = parseFloat(l.slice(16));
-          if (Number.isFinite(v)) cueMetaByName[curName].delaySpread = v;
+        inStepBeats = false;
+        inAutopilot = false;
+        if (curName) {
+          cueMetaByName[curName] = {
+            fadeBeats: 4,
+            delaySpread: 0,
+            darkMove: false,
+            sequenceStepBeats: [],
+            sequenceLoop: true,
+            cueStrobeHz: 0,
+            cueGain: 1,
+            rhythm: 0,
+            rhythmBeats: 0,
+            rhythmDepth: 0,
+            parBreathBeats: 0,
+            laserPanSwing: false,
+            laserMulticolor: false,
+            freezeLaserMotion: true,
+            autopilotLevel: 0,
+            autopilotFlash: false,
+          };
         }
+        continue;
+      }
+      if (!curName) continue;
+      const m = cueMetaByName[curName];
+
+      if (l.startsWith('    sequenceStepBeats:')) {
+        inStepBeats = true;
+        inAutopilot = false;
+        continue;
+      }
+      if (inStepBeats) {
+        if (l.startsWith('    - ')) {
+          const v = parseFloat(l.slice(6));
+          if (Number.isFinite(v) && v > 0) m.sequenceStepBeats.push(v);
+          continue;
+        }
+        inStepBeats = false;
+      }
+
+      if (l.startsWith('    autopilot:')) {
+        inAutopilot = true;
+        continue;
+      }
+      if (inAutopilot) {
+        if (l.startsWith('      level:')) {
+          const v = parseInt(l.slice(12), 10);
+          if (Number.isFinite(v)) m.autopilotLevel = v;
+          continue;
+        }
+        if (l.startsWith('      flash:')) {
+          m.autopilotFlash = parseInt(l.slice(12), 10) === 1;
+          continue;
+        }
+        if (!l.startsWith('      ')) inAutopilot = false;
+      }
+
+      if (l.startsWith('    fadeBeats:')) {
+        const v = parseFloat(l.slice(14));
+        if (Number.isFinite(v)) m.fadeBeats = v;
+      } else if (l.startsWith('    delaySpread:')) {
+        const v = parseFloat(l.slice(16));
+        if (Number.isFinite(v)) m.delaySpread = v;
+      } else if (l.startsWith('    darkMove:')) {
+        m.darkMove = parseInt(l.slice(13), 10) === 1;
+      } else if (l.startsWith('    sequenceLoop:')) {
+        m.sequenceLoop = parseInt(l.slice(17), 10) === 1;
+      } else if (l.startsWith('    cueStrobeHz:')) {
+        const v = parseFloat(l.slice(16));
+        if (Number.isFinite(v)) m.cueStrobeHz = Number(v.toFixed(1));
+      } else if (l.startsWith('    cueGain:')) {
+        const v = parseFloat(l.slice(12));
+        if (Number.isFinite(v)) m.cueGain = Number(v.toFixed(2));
+      } else if (l.startsWith('    rhythm:')) {
+        const v = parseInt(l.slice(11), 10);
+        if (Number.isFinite(v)) m.rhythm = v;
+      } else if (l.startsWith('    rhythmBeats:')) {
+        const v = parseFloat(l.slice(16));
+        if (Number.isFinite(v)) m.rhythmBeats = v;
+      } else if (l.startsWith('    rhythmDepth:')) {
+        const v = parseFloat(l.slice(16));
+        if (Number.isFinite(v)) m.rhythmDepth = Number(v.toFixed(2));
+      } else if (l.startsWith('    parBreathBeats:')) {
+        const v = parseFloat(l.slice(19));
+        if (Number.isFinite(v)) m.parBreathBeats = v;
+      } else if (l.startsWith('    laserPanSwing:')) {
+        m.laserPanSwing = parseInt(l.slice(18), 10) === 1;
+      } else if (l.startsWith('    laserMulticolor:')) {
+        m.laserMulticolor = parseInt(l.slice(20), 10) === 1;
+      } else if (l.startsWith('    freezeLaserMotion:')) {
+        m.freezeLaserMotion = parseInt(l.slice(22), 10) === 1;
       }
     }
+  }
+
+  function summarizeCueBehavior(meta) {
+    const steps = meta.sequenceStepBeats || [];
+    const totalBeats = Number(steps.reduce((a, b) => a + b, 0).toFixed(2));
+    const hasSteps = steps.length > 0 && totalBeats > 0;
+    const playMode = hasSteps ? (meta.sequenceLoop ? 'loop' : 'oneshot') : 'hold';
+    const parts = [];
+    if (playMode === 'loop') {
+      parts.push(`Loops ${steps.length}-step sequence (${totalBeats} bt)`);
+    } else if (playMode === 'oneshot') {
+      parts.push(`One-shot ${steps.length}-step (${totalBeats} bt) → holds last look`);
+    } else {
+      parts.push('Static hold look');
+    }
+    if (meta.cueStrobeHz > 0) parts.push(`Strobe ${meta.cueStrobeHz}Hz`);
+    if (meta.rhythm > 0 && meta.rhythmDepth > 0) parts.push(`Pulse ${meta.rhythmBeats || 1}bt`);
+    if (meta.parBreathBeats > 0) parts.push(`Breath ${meta.parBreathBeats}bt`);
+    if (meta.darkMove) parts.push('Dark Move');
+    if (meta.laserPanSwing) parts.push('Laser Swing');
+    return {
+      playMode,
+      sequenceTotalBeats: totalBeats,
+      behaviorSummary: parts.join(' · '),
+    };
   }
 
   const lines = text.slice(idx + 1).split(/\r?\n/);
@@ -251,23 +441,40 @@ function parseKohadaShowAsset(filePath) {
   }
 
   // Build sprite atlas index and map every cue & hit to its exact sprite rect
-  const diagramIndex = buildDiagramIndex(filePath);
+  const diagramIndex = buildDiagramIndex(filePath, options);
   const usedAtlases = {}; // guid -> pngPath
+  let preferredMatchedCount = 0;
+  let totalResolvedSprites = 0;
 
-  const resolveSprite = (glyphRef, cueId) => {
+  const resolveSprite = (glyphRef, cueId, displayName) => {
     let sp = null;
-    if (glyphRef && diagramIndex.byGuid[glyphRef.guid]) {
+    let fromPreferred = false;
+
+    // 1. Prefer explicit custom atlas override or latest baked KohadaLXUser atlas (matched by cueId/name)
+    if (diagramIndex.preferredAtlas) {
+      sp = findSpriteInAtlas(diagramIndex.preferredAtlas, cueId, displayName);
+      if (sp) fromPreferred = true;
+    }
+
+    // 2. Fallback to the exact GUID + fileID referenced in the .asset's glyphs list
+    if (!sp && glyphRef && diagramIndex.byGuid[glyphRef.guid]) {
       const atlas = diagramIndex.byGuid[glyphRef.guid];
       sp = atlas.spritesById[glyphRef.fileID] || null;
     }
+
+    // 3. Fallback to any discovered atlas by cue name
     if (!sp && cueId) {
       sp =
         diagramIndex.byCueName[cueId] ||
         diagramIndex.byCueName[cueId.replace(/^Cue_/, '')] ||
         null;
     }
+
     if (sp && diagramIndex.byGuid[sp.guid]) {
-      usedAtlases[sp.guid] = diagramIndex.byGuid[sp.guid].pngPath;
+      const owner = diagramIndex.byGuid[sp.guid];
+      usedAtlases[sp.guid] = owner.pngPath;
+      totalResolvedSprites++;
+      if (fromPreferred) preferredMatchedCount++;
       return {
         guid: sp.guid,
         x: sp.x,
@@ -276,6 +483,7 @@ function parseKohadaShowAsset(filePath) {
         height: sp.height,
         atlasW: sp.atlasW,
         atlasH: sp.atlasH,
+        v: sp.v || owner.mtimeMs || 0,
       };
     }
     return null;
@@ -288,7 +496,25 @@ function parseKohadaShowAsset(filePath) {
       const col = slot % 8;
       const cueId = p.slots[slot] || '';
       const displayName = p.slotNames[slot] || cueId || `Cue ${slot + 1}`;
-      const meta = cueMetaByName[cueId] || { fadeBeats: 4, delaySpread: 0 };
+      const meta = cueMetaByName[cueId] || {
+        fadeBeats: 4,
+        delaySpread: 0,
+        darkMove: false,
+        sequenceStepBeats: [],
+        sequenceLoop: true,
+        cueStrobeHz: 0,
+        cueGain: 1,
+        rhythm: 0,
+        rhythmBeats: 0,
+        rhythmDepth: 0,
+        parBreathBeats: 0,
+        laserPanSwing: false,
+        laserMulticolor: false,
+        freezeLaserMotion: true,
+        autopilotLevel: 0,
+        autopilotFlash: false,
+      };
+      const behavior = summarizeCueBehavior(meta);
       cues.push({
         page: pageIdx,
         slot,
@@ -300,7 +526,21 @@ function parseKohadaShowAsset(filePath) {
         empty: !cueId && !p.slotNames[slot],
         fadeBeats: meta.fadeBeats,
         delaySpread: meta.delaySpread,
-        sprite: resolveSprite(p.glyphs[slot], cueId),
+        darkMove: meta.darkMove,
+        sequenceStepBeats: meta.sequenceStepBeats,
+        sequenceTotalBeats: behavior.sequenceTotalBeats,
+        sequenceLoop: meta.sequenceLoop,
+        playMode: behavior.playMode,
+        cueStrobeHz: meta.cueStrobeHz,
+        cueGain: meta.cueGain,
+        rhythm: meta.rhythm,
+        rhythmBeats: meta.rhythmBeats,
+        rhythmDepth: meta.rhythmDepth,
+        parBreathBeats: meta.parBreathBeats,
+        laserPanSwing: meta.laserPanSwing,
+        laserMulticolor: meta.laserMulticolor,
+        behaviorSummary: behavior.behaviorSummary,
+        sprite: resolveSprite(p.glyphs[slot], cueId, displayName),
       });
     }
 
@@ -317,7 +557,7 @@ function parseKohadaShowAsset(filePath) {
         empty: !hitId && !p.hitNames[h],
         fadeBeats: meta.fadeBeats,
         delaySpread: meta.delaySpread,
-        sprite: resolveSprite(p.glyphs[32 + h], hitId),
+        sprite: resolveSprite(p.glyphs[32 + h], hitId, displayName),
       });
     }
 
@@ -329,11 +569,34 @@ function parseKohadaShowAsset(filePath) {
     };
   });
 
+  const atlasMode = diagramIndex.overrideAtlas
+    ? 'custom'
+    : diagramIndex.preferredAtlas
+      ? 'latest-user'
+      : 'asset-default';
+
   return {
     sourcePath: filePath,
     showName: path.basename(filePath, '.asset'),
     pages: normalizedPages,
     atlases: usedAtlases,
+    atlasInfo: {
+      mode: atlasMode,
+      activeAtlasPath: diagramIndex.preferredAtlas?.pngPath || null,
+      activeAtlasMtimeMs: diagramIndex.preferredAtlas?.mtimeMs || null,
+      overridePath: options.atlasOverridePath || null,
+      preferLatestUserAtlas: diagramIndex.preferLatestUserAtlas,
+      matchedPreferredSprites: preferredMatchedCount,
+      totalResolvedSprites,
+      availableUserAtlases: diagramIndex.userAtlases.map((a) => ({
+        path: a.pngPath,
+        guid: a.guid,
+        mtimeMs: a.mtimeMs,
+        spriteCount: a.spriteCount,
+        folder: path.basename(path.dirname(path.dirname(a.pngPath))),
+      })),
+      loadedAt: Date.now(),
+    },
   };
 }
 

@@ -5,7 +5,7 @@
 // 3. DAW CSV (.csv): "name,start,end" or "start,end,name"
 // 4. Plain pasted timestamps: "0:00 Intro", "0:18 - 0:28 Drop", "1:05.5 Chorus 1"
 
-import { getSectionColor } from './audioAnalyzer';
+import { getSectionColor, enrichSectionMetadata } from './audioAnalyzer';
 
 /**
  * Parses a timestamp string ("1:23.5", "01:23", "83.5") into seconds.
@@ -49,6 +49,13 @@ export function parseExternalSections(rawText, totalDuration = 0) {
         start: parseTimestamp(s.start ?? s.time ?? s.startTime),
         end: s.end != null ? parseTimestamp(s.end) : s.endTime != null ? parseTimestamp(s.endTime) : null,
         color: s.color || null,
+        role: s.role || null,
+        energy: s.energy,
+        feel: s.feel || null,
+        transition: s.transition || null,
+        colorIndex: Number.isInteger(s.colorIndex) ? s.colorIndex : null,
+        masterPct: s.masterPct,
+        notes: s.notes || '',
       }))
       .filter((s) => Number.isFinite(s.start));
   } else {
@@ -151,13 +158,20 @@ export function parseExternalSections(rawText, totalDuration = 0) {
       item.end != null && item.end > item.start
         ? Math.min(maxEnd, item.end)
         : Math.max(item.start + 0.5, nextStart);
-    return {
+    return enrichSectionMetadata({
       id: `sec_ext_${idx}_${Date.now()}`,
       name: item.name || `Section ${idx + 1}`,
       start: Number(item.start.toFixed(2)),
       end: Number(end.toFixed(2)),
       color: item.color || getSectionColor(item.name),
-    };
+      role: item.role,
+      energy: item.energy,
+      feel: item.feel,
+      transition: item.transition,
+      colorIndex: item.colorIndex,
+      masterPct: item.masterPct,
+      notes: item.notes,
+    });
   });
 
   return { bpm: detectedBpm, sections: normalized };

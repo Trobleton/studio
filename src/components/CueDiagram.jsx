@@ -4,7 +4,7 @@ import React from 'react';
  * Renders the exact in-game Kohada LX CueDiagramAtlas sprite at any width/height,
  * with optional live stage modifiers (color tint, grand master brightness, blackout, white, strobe).
  */
-export default function CueDiagram({
+const CueDiagram = React.memo(function CueDiagram({
   sprite,
   width = 132,
   height = 72,
@@ -65,7 +65,7 @@ export default function CueDiagram({
         style={{
           width: '100%',
           height: '100%',
-          backgroundImage: `url("kohada-atlas://${sprite.guid}.png")`,
+          backgroundImage: `url("kohada-atlas://${sprite.guid}.png?v=${sprite.v || 0}")`,
           backgroundRepeat: 'no-repeat',
           backgroundSize: `${bgW}px ${bgH}px`,
           backgroundPosition: `${posX}px ${posY}px`,
@@ -117,4 +117,6 @@ export default function CueDiagram({
       )}
     </div>
   );
-}
+});
+
+export default CueDiagram;

@@ -1,6 +1,7 @@
 // Pure JS Standard MIDI File (SMF Format 0/1) exporter for Kohada LX shows
 
 import { createDefaultMidiMap } from './kohadaMidi';
+import { sortShowEvents } from './transitionMath';
 
 function writeVarLen(value) {
   let v = Math.max(0, Math.round(value));
@@ -61,34 +62,47 @@ export function buildMidiFileBytes(show, midiMapInput) {
     });
   }
 
-  // Sort show events chronologically and inject automatic page switches
-  const sorted = [...(show.events || [])].sort((a, b) => a.time - b.time);
+  // Sort show events chronologically (with priority tie-breaking so fade/color/speed precede co-timed cues)
+  const sorted = sortShowEvents(show.events || []);
   let currentPage = 0;
+  let activeFxFade = 3; // Modal fade from standalone FX-track events (default CUE DEFAULT)
+  let currentSentFade = 3; // Last fade actually emitted to MIDI
 
-  const pushPulse = (tick, note, durTicks = 30) => {
+  const pushPulse = (tick, note, durTicks = 30, order = 10) => {
     const n = note & 0x7f;
-    events.push({ tick, order: 10, bytes: [0x90 | ch, n, 127] });
-    events.push({ tick: tick + durTicks, order: 11, bytes: [0x80 | ch, n, 0] });
+    events.push({ tick, order, bytes: [0x90 | ch, n, 127] });
+    events.push({ tick: tick + durTicks, order: order + 1, bytes: [0x80 | ch, n, 0] });
   };
 
   const ensurePageTicks = (tick, targetPage) => {
-    const t = Math.max(0, Math.min(3, targetPage | 0));
+    const t = Math.max(0, targetPage | 0);
     if (t === currentPage) return;
     const diff = t - currentPage;
     const note = diff > 0 ? m.pageNext : m.pagePrev;
     const steps = Math.abs(diff);
     for (let i = 0; i < steps; i++) {
       const swTick = Math.max(0, tick - (steps - i) * 20);
-      pushPulse(swTick, note, 10);
+      pushPulse(swTick, note, 10, 6);
     }
     currentPage = t;
   };
 
-  for (const evt of sorted) {
+  const ensureFadeTicks = (tick, targetFade) => {
+    const f = Math.max(0, Math.min(3, targetFade | 0));
+    if (f === currentSentFade) return;
+    const preTick = Math.max(0, tick - 20);
+    pushPulse(preTick, m.fades[f], 15, 8);
+    currentSentFade = f;
+  };
+
+  for (let i = 0; i < sorted.length; i++) {
+    const evt = sorted[i];
     const tick = secToTick(evt.time || 0);
     switch (evt.type) {
       case 'cue': {
         ensurePageTicks(tick, evt.page ?? 0);
+        const desiredFade = Number.isInteger(evt.fadeOverride) ? evt.fadeOverride : activeFxFade;
+        ensureFadeTicks(tick, desiredFade);
         pushPulse(tick, m.tiles[evt.slot ?? 0], 30);
         break;
       }
@@ -105,15 +119,33 @@ export function buildMidiFileBytes(show, midiMapInput) {
         break;
       }
       case 'color': {
-        pushPulse(tick, m.colors[evt.colorIndex ?? 11], 30);
+        pushPulse(tick, m.colors[evt.colorIndex ?? 11], 30, 8);
         break;
       }
       case 'fade': {
-        pushPulse(tick, m.fades[evt.fadeIndex ?? 3], 30);
+        const idx = evt.fadeIndex ?? 3;
+        activeFxFade = idx;
+        // Auto pre-roll by 20 ticks if a cue sits on the same beat so Fade always lands before Cue
+        const nextCue = sorted.slice(i + 1).find((x) => x.type === 'cue');
+        const isCoTimedWithCue = nextCue && Math.abs((nextCue.time || 0) - (evt.time || 0)) <= 0.025;
+        const fadeTick = isCoTimedWithCue ? Math.max(0, tick - 20) : tick;
+        pushPulse(fadeTick, m.fades[idx], 20, 8);
+        currentSentFade = idx;
         break;
       }
       case 'speed': {
-        pushPulse(tick, m.speeds[evt.speedIndex ?? 1], 30);
+        pushPulse(tick, m.speeds[evt.speedIndex ?? 1], 30, 8);
+        break;
+      }
+      case 'bpm': {
+        const targetBpm = Math.max(40, Math.min(300, Math.round((Number(evt.bpm) || bpm) * 10) / 10));
+        const tapCount = Math.max(3, Math.min(8, Math.round(Number(evt.taps) || 4)));
+        const intervalSec = 60 / targetBpm;
+        // Emit 4-tap burst on K_TAP so Kohada LX's TapTempo() locks to targetBpm
+        for (let tIdx = 0; tIdx < tapCount; tIdx++) {
+          const tapTick = secToTick((evt.time || 0) + tIdx * intervalSec);
+          pushPulse(tapTick, m.tap, 20);
+        }
         break;
       }
       case 'mute': {
@@ -122,11 +154,13 @@ export function buildMidiFileBytes(show, midiMapInput) {
       }
       case 'master': {
         const val = Math.round(((evt.masterValue ?? 100) / 100) * 127) & 0x7f;
-        events.push({ tick, order: 10, bytes: [0xb0 | ch, m.masterCC & 0x7f, val] });
+        events.push({ tick, order: 9, bytes: [0xb0 | ch, m.masterCC & 0x7f, val] });
         break;
       }
       case 'release': {
-        pushPulse(tick, m.releaseAll, 30);
+        activeFxFade = 3;
+        currentSentFade = 3;
+        pushPulse(tick, m.releaseAll, 30, 7);
         break;
       }
       default:

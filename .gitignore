@@ -1,6 +1,7 @@
 # Dependencies & build output
 node_modules/
 dist/
+release/
 
 # Local user config, saved shows, and personal section maps
 config.json

@@ -55,7 +55,7 @@ export default function ShowLauncher({
   return (
     <div className="launcher-view">
       {/* Header Row */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1 style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.2px' }}>
             One-Click Show Launcher

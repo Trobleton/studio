@@ -1,5 +1,20 @@
-import React, { useState, useMemo } from 'react';
-import { FolderOpen, Search, Sparkles, Zap, Palette, Sliders, VolumeX, RotateCcw, Gauge, SunMedium } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  FolderOpen,
+  RefreshCw,
+  Image as ImageIcon,
+  X,
+  Search,
+  Sparkles,
+  Zap,
+  Palette,
+  Sliders,
+  VolumeX,
+  RotateCcw,
+  Gauge,
+  SunMedium,
+  Flame,
+} from 'lucide-react';
 import CueDiagram from './CueDiagram';
 import {
   COLOR_CHIPS,
@@ -10,26 +25,48 @@ import {
   ROW_META,
   midiEngine,
 } from '../lib/kohadaMidi';
+import { METAL_MACROS } from '../lib/metalMacros';
 
 const FX_FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'fade', label: 'Fade' },
   { id: 'speed', label: 'Speed' },
+  { id: 'bpm', label: 'BPM' },
   { id: 'master', label: 'Master' },
   { id: 'mute', label: 'Mute' },
   { id: 'release', label: 'Release' },
 ];
 
-export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEvent, onHoverPreview }) {
+const BPM_PRESETS = [90, 110, 120, 128, 140, 160, 180, 200];
+
+const LightPalette = React.memo(function LightPalette({
+  kohadaShow,
+  uiMode = 'simple',
+  onImportAsset,
+  onReloadAsset,
+  onPickAtlas,
+  onClearAtlas,
+  onTogglePreferLatestAtlas,
+  isReloadingAsset = false,
+  onQuickAddEvent,
+  onHoverPreview,
+  width,
+}) {
   const [tab, setTab] = useState('cues'); // cues | hits | colors | fx
   const [cueSortMode, setCueSortMode] = useState('group'); // group | page | az
   const [groupFilter, setGroupFilter] = useState('all'); // all | 0 | 1 | 2 | 3
   const [pageIdx, setPageIdx] = useState(0);
   const [fxFilter, setFxFilter] = useState('all');
+  const [bpmInput, setBpmInput] = useState(140);
   const [query, setQuery] = useState('');
 
   const pages = kohadaShow?.pages || [];
+  useEffect(() => {
+    if (pages.length > 0 && pageIdx >= pages.length) {
+      setPageIdx(0);
+    }
+  }, [pages.length, pageIdx]);
   const currentPage = pages[pageIdx] || pages[0];
+  const atlasInfo = kohadaShow?.atlasInfo || null;
 
   // Flatten all non-empty cues across all 4 pages
   const allCues = useMemo(() => {
@@ -45,7 +82,11 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
   const filteredCuesView = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matchesQuery = (c) =>
-      !q || c.name.toLowerCase().includes(q) || (c.cueId || '').toLowerCase().includes(q);
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      (c.cueId || '').toLowerCase().includes(q) ||
+      (c.playMode || '').toLowerCase().includes(q) ||
+      (c.behaviorSummary || '').toLowerCase().includes(q);
 
     if (cueSortMode === 'page') {
       if (!currentPage) return [];
@@ -87,15 +128,15 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
   };
 
   return (
-    <aside className="palette-panel">
+    <aside className="palette-panel" style={width ? { width } : undefined}>
       <div className="palette-header">
         <div className="palette-title-row">
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#f1f5f9' }}>Kohada LX Palette</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-0)' }}>Kohada LX Palette</div>
             <div
               style={{
                 fontSize: 10.5,
-                color: '#64748b',
+                color: 'var(--text-2)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -105,14 +146,132 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
               {kohadaShow ? kohadaShow.showName : 'Generic 4-Page Grid'}
             </div>
           </div>
-          <button className="btn btn-sm" onClick={onImportAsset} title="Load KohadaShow .asset from Unity">
-            <FolderOpen size={13} />
-            .asset
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <button
+              className="btn btn-sm"
+              onClick={onReloadAsset}
+              disabled={isReloadingAsset || !kohadaShow?.sourcePath}
+              title="Reload active .asset & refresh CueDiagramAtlas.png previews from Unity"
+              style={{ padding: '4px 6px' }}
+            >
+              <RefreshCw size={12} className={isReloadingAsset ? 'spin' : ''} />
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={onImportAsset}
+              title="Load a different KohadaShow .asset from Unity"
+            >
+              <FolderOpen size={13} />
+              .asset
+            </button>
+          </div>
         </div>
 
-        {/* 4 Dedicated Main Tabs */}
-        <div className="palette-tabs palette-tabs-4">
+        {/* Preview Atlas Status & Override Bar */}
+        {kohadaShow?.sourcePath && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+              padding: '4px 7px',
+              borderRadius: 5,
+              background: 'var(--bg-0)',
+              border: '1px solid var(--border)',
+              fontSize: 10.5,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                minWidth: 0,
+                overflow: 'hidden',
+              }}
+              title={
+                atlasInfo?.activeAtlasPath
+                  ? `Active preview atlas: ${atlasInfo.activeAtlasPath}\nMatched ${atlasInfo.matchedPreferredSprites}/${atlasInfo.totalResolvedSprites} cue/HIT previews`
+                  : 'Using sprite atlas references embedded in the .asset'
+              }
+            >
+              <ImageIcon
+                size={11}
+                color={
+                  atlasInfo?.mode === 'custom'
+                    ? '#f59e0b'
+                    : atlasInfo?.mode === 'latest-user'
+                      ? '#10b981'
+                      : '#64748b'
+                }
+                style={{ flexShrink: 0 }}
+              />
+              <span
+                style={{
+                  color:
+                    atlasInfo?.mode === 'custom'
+                      ? '#fbbf24'
+                      : atlasInfo?.mode === 'latest-user'
+                        ? '#34d399'
+                        : '#94a3b8',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {atlasInfo?.mode === 'custom'
+                  ? 'Custom Atlas'
+                  : atlasInfo?.mode === 'latest-user'
+                    ? `Latest Venue Atlas (${atlasInfo.matchedPreferredSprites})`
+                    : 'Asset Default Atlas'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              {atlasInfo?.mode === 'custom' ? (
+                <button
+                  className="btn btn-sm"
+                  onClick={onClearAtlas}
+                  title="Clear custom atlas override and return to auto-detect"
+                  style={{ padding: '2px 5px', fontSize: 10 }}
+                >
+                  <X size={10} />
+                </button>
+              ) : (
+                atlasInfo?.availableUserAtlases?.length > 0 && (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => onTogglePreferLatestAtlas?.(!atlasInfo.preferLatestUserAtlas)}
+                    title={
+                      atlasInfo.preferLatestUserAtlas
+                        ? 'Currently preferring newest KohadaLXUser CueDiagramAtlas.png. Click to use .asset default.'
+                        : 'Currently using .asset default previews. Click to prefer newest KohadaLXUser CueDiagramAtlas.png.'
+                    }
+                    style={{
+                      padding: '2px 5px',
+                      fontSize: 10,
+                      color: atlasInfo.preferLatestUserAtlas ? '#34d399' : '#94a3b8',
+                    }}
+                  >
+                    {atlasInfo.preferLatestUserAtlas ? 'Auto' : 'Off'}
+                  </button>
+                )
+              )}
+              <button
+                className="btn btn-sm"
+                onClick={onPickAtlas}
+                title="Pick a specific CueDiagramAtlas.png for cue previews"
+                style={{ padding: '2px 6px', fontSize: 10 }}
+              >
+                Atlas
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 5 Dedicated Main Tabs */}
+        <div className="palette-tabs palette-tabs-5">
           <button className={`palette-tab ${tab === 'cues' ? 'active' : ''}`} onClick={() => setTab('cues')}>
             Cues
           </button>
@@ -124,6 +283,13 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
           </button>
           <button className={`palette-tab ${tab === 'fx' ? 'active' : ''}`} onClick={() => setTab('fx')}>
             FX
+          </button>
+          <button
+            className={`palette-tab ${tab === 'macros' ? 'active' : ''}`}
+            onClick={() => setTab('macros')}
+            style={tab === 'macros' ? { color: '#fda4af' } : undefined}
+          >
+            Macros
           </button>
         </div>
 
@@ -141,7 +307,7 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
                 onChange={(e) => setCueSortMode(e.target.value)}
               >
                 <option value="group">By Group (All Pages)</option>
-                <option value="page">By Page (Page 1–4)</option>
+                <option value="page">By Page (Page 1–{pages.length || 4})</option>
                 <option value="az">Alphabetical (A → Z)</option>
               </select>
             </div>
@@ -172,17 +338,19 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
             )}
 
             {cueSortMode === 'page' && pages.length > 0 && (
-              <div className="page-pills">
+              <select
+                className="select"
+                style={{ width: '100%', height: 26, fontSize: 11.5 }}
+                value={pageIdx}
+                onChange={(e) => setPageIdx(Number(e.target.value))}
+                title="Select Cue Page"
+              >
                 {pages.map((p, idx) => (
-                  <button
-                    key={p.name + idx}
-                    className={`page-pill ${pageIdx === idx ? 'active' : ''}`}
-                    onClick={() => setPageIdx(idx)}
-                  >
-                    {p.name}
-                  </button>
+                  <option key={p.name + idx} value={idx}>
+                    Page {idx + 1}: {p.name}
+                  </option>
                 ))}
-              </div>
+              </select>
             )}
 
             <div style={{ position: 'relative' }}>
@@ -193,7 +361,7 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
               <input
                 className="input"
                 style={{ width: '100%', paddingLeft: 26 }}
-                placeholder="Search all cues..."
+                placeholder="Search cues, loop, oneshot, strobe..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -203,17 +371,19 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
 
         {/* Page selector for HITs */}
         {tab === 'hits' && pages.length > 0 && (
-          <div className="page-pills">
+          <select
+            className="select"
+            style={{ width: '100%', height: 26, fontSize: 11.5 }}
+            value={pageIdx}
+            onChange={(e) => setPageIdx(Number(e.target.value))}
+            title="Select HIT Page"
+          >
             {pages.map((p, idx) => (
-              <button
-                key={p.name + idx}
-                className={`page-pill ${pageIdx === idx ? 'active' : ''}`}
-                onClick={() => setPageIdx(idx)}
-              >
-                {p.name}
-              </button>
+              <option key={p.name + idx} value={idx}>
+                Page {idx + 1}: {p.name}
+              </option>
             ))}
-          </div>
+          </select>
         )}
 
         {/* Quick-filter pills for FX tab */}
@@ -258,11 +428,18 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
                       duration: 2.0,
                     };
                     const fadeTag = (cue.fadeBeats ?? 4) <= 0 ? 'SNAP' : `${cue.fadeBeats}bt`;
+                    const modeTag =
+                      cue.playMode === 'loop'
+                        ? `↻ ${cue.sequenceTotalBeats}bt`
+                        : cue.playMode === 'oneshot'
+                        ? `1× ${cue.sequenceTotalBeats}bt`
+                        : null;
+                    const hasPulse = (cue.rhythm || 0) > 0 && (cue.rhythmDepth || 0) > 0;
                     return (
                       <div
                         key={`${cue.page}_${cue.slot}`}
                         className="cue-card cue-card-visual"
-                        style={{ borderTop: `2px solid ${rm.color}` }}
+                        style={{ borderTop: `2px solid ${rm.color}`, position: 'relative' }}
                         draggable
                         onDragStart={(e) => startDrag(e, payload)}
                         onClick={() => audition(payload)}
@@ -275,11 +452,42 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
                             page: cue.page,
                             slot: cue.slot,
                             fadeBeats: cue.fadeBeats,
+                            playMode: cue.playMode,
+                            sequenceTotalBeats: cue.sequenceTotalBeats,
+                            cueStrobeHz: cue.cueStrobeHz,
+                            behaviorSummary: cue.behaviorSummary,
                           })
                         }
                         onMouseLeave={() => onHoverPreview?.(null)}
-                        title={`Drag onto any track or section • Fade: ${fadeTag} • Click to audition live`}
+                        title={`${cue.name} • ${cue.behaviorSummary || 'Static hold'} • Fade: ${fadeTag} • Drag onto timeline or click to audition`}
                       >
+                        {/* Live Behavior Micro-Badges (Pro mode) */}
+                        {uiMode === 'pro' && (modeTag || cue.cueStrobeHz > 0 || hasPulse) && (
+                          <div className="cue-behavior-overlay">
+                            {modeTag && (
+                              <span
+                                className={`cue-mode-pill ${cue.playMode === 'oneshot' ? 'oneshot' : 'loop'}`}
+                                title={
+                                  cue.playMode === 'oneshot'
+                                    ? 'One-Shot sequence: plays once then holds last look (must re-trigger to replay)'
+                                    : 'Looping sequence: repeats continuously'
+                                }
+                              >
+                                {modeTag}
+                              </span>
+                            )}
+                            {cue.cueStrobeHz > 0 && (
+                              <span className="cue-mode-pill strobe" title={`Built-in Strobe (${cue.cueStrobeHz} Hz)`}>
+                                ⚡{cue.cueStrobeHz}Hz
+                              </span>
+                            )}
+                            {hasPulse && (
+                              <span className="cue-mode-pill pulse" title={`Rhythm Pulse (${cue.rhythmBeats || 1} bt)`}>
+                                ∿
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <CueDiagram sprite={cue.sprite} width={136} height={74} />
                         <div className="cue-card-footer">
                           <div className="cue-card-name">{cue.name}</div>
@@ -431,46 +639,9 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
           </div>
         )}
 
-        {/* DEDICATED FX TAB — Separate Sections for Fade, Speed, Master, Mute, Release */}
+        {/* DEDICATED FX TAB — Speed, BPM, Master, Mute, Release (Fade is controlled directly on each Cue) */}
         {tab === 'fx' && (
           <>
-            {(fxFilter === 'all' || fxFilter === 'fade') && (
-              <div className="fx-section-box">
-                <div className="cat-group-label" style={{ color: '#a78bfa' }}>
-                  <span>
-                    <Sliders size={11} style={{ display: 'inline', marginRight: 5 }} />
-                    FADE OVERRIDES
-                  </span>
-                </div>
-                <div className="cue-grid">
-                  {FADE_PRESETS.map((f) => {
-                    const payload = {
-                      type: 'fade',
-                      lane: 'fx',
-                      fadeIndex: f.index,
-                      label: `Fade: ${f.name}`,
-                      color: '#8b5cf6',
-                      duration: 1.0,
-                    };
-                    return (
-                      <div
-                        key={f.index}
-                        className="cue-card"
-                        style={{ borderLeft: '3px solid #8b5cf6' }}
-                        draggable
-                        onDragStart={(e) => startDrag(e, payload)}
-                        onClick={() => audition(payload)}
-                        onDoubleClick={() => onQuickAddEvent?.(payload)}
-                      >
-                        <div className="cue-card-name">{f.name}</div>
-                        <div className="cue-card-meta"><span>FADE</span><span>N{72 + f.index}</span></div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {(fxFilter === 'all' || fxFilter === 'speed') && (
               <div className="fx-section-box">
                 <div className="cat-group-label" style={{ color: '#818cf8' }}>
@@ -507,6 +678,105 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
                 </div>
               </div>
             )}
+
+            {(fxFilter === 'all' || fxFilter === 'bpm') && (() => {
+              const safeBpm = Math.max(40, Math.min(300, Math.round((Number(bpmInput) || 140) * 10) / 10));
+              const customPayload = {
+                type: 'bpm',
+                lane: 'fx',
+                bpm: safeBpm,
+                label: `BPM ${safeBpm}`,
+                color: '#06b6d4',
+                duration: 1.0,
+              };
+              return (
+                <div className="fx-section-box">
+                  <div className="cat-group-label" style={{ color: '#22d3ee' }}>
+                    <span>
+                      <Gauge size={11} style={{ display: 'inline', marginRight: 5 }} />
+                      BPM CHANGE (TAP SYNC)
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 6 }}>
+                    <input
+                      type="number"
+                      className="input"
+                      min={40}
+                      max={300}
+                      step={0.5}
+                      value={bpmInput}
+                      onChange={(e) => setBpmInput(e.target.value)}
+                      style={{ width: 64, height: 24, fontSize: 11.5, textAlign: 'center', fontWeight: 700 }}
+                      title="Target BPM (40–300)"
+                    />
+                    <button
+                      className="btn btn-sm"
+                      style={{ padding: '0 6px', height: 24, fontSize: 10 }}
+                      onClick={() => setBpmInput(Math.max(40, Math.round((safeBpm / 2) * 10) / 10))}
+                      title="Half-time BPM"
+                    >
+                      ½×
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      style={{ padding: '0 6px', height: 24, fontSize: 10 }}
+                      onClick={() => setBpmInput(Math.min(300, Math.round((safeBpm * 2) * 10) / 10))}
+                      title="Double-time BPM"
+                    >
+                      2×
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      style={{ flex: 1, height: 24, fontSize: 10.5 }}
+                      onClick={() => onQuickAddEvent?.(customPayload)}
+                      title="Add BPM change at playhead"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                  <div
+                    className="cue-card"
+                    style={{ borderLeft: '3px solid #06b6d4', marginBottom: 6 }}
+                    draggable
+                    onDragStart={(e) => startDrag(e, customPayload)}
+                    onClick={() => audition(customPayload)}
+                    onDoubleClick={() => onQuickAddEvent?.(customPayload)}
+                    title="Drag onto timeline, click to send 4-tap BPM sync to Kohada LX, or double-click to add at playhead"
+                  >
+                    <div className="cue-card-name">Set BPM {safeBpm}</div>
+                    <div className="cue-card-meta"><span>TAP ×4</span><span>N{midiEngine.midiMap.tap}</span></div>
+                  </div>
+                  <div className="cue-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                    {BPM_PRESETS.map((val) => {
+                      const payload = {
+                        type: 'bpm',
+                        lane: 'fx',
+                        bpm: val,
+                        label: `BPM ${val}`,
+                        color: '#06b6d4',
+                        duration: 1.0,
+                      };
+                      return (
+                        <div
+                          key={val}
+                          className="cue-card"
+                          style={{ borderLeft: '3px solid #06b6d4', padding: '4px 6px' }}
+                          draggable
+                          onDragStart={(e) => startDrag(e, payload)}
+                          onClick={() => {
+                            setBpmInput(val);
+                            audition(payload);
+                          }}
+                          onDoubleClick={() => onQuickAddEvent?.(payload)}
+                        >
+                          <div className="cue-card-name" style={{ fontSize: 11 }}>{val}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {(fxFilter === 'all' || fxFilter === 'master') && (
               <div className="fx-section-box">
@@ -627,7 +897,65 @@ export default function LightPalette({ kohadaShow, onImportAsset, onQuickAddEven
             )}
           </>
         )}
+
+        {/* METAL MACROS TAB — Drag or double-click to stamp multi-track beat-synced patterns */}
+        {tab === 'macros' && (
+          <div>
+            <div className="cat-group-label" style={{ color: '#f43f5e' }}>
+              <span>
+                <Flame size={11} style={{ display: 'inline', marginRight: 5 }} />
+                METAL MACRO STAMPS (BPM-SYNCED)
+              </span>
+            </div>
+            <p style={{ fontSize: 10.5, color: '#64748b', marginBottom: 8, lineHeight: 1.4 }}>
+              Drag onto any track or section—or double-click to stamp at the playhead. Expands automatically across Cues, HITs, Colors &amp; FX.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {METAL_MACROS.map((m) => {
+                const payload = {
+                  type: 'macro',
+                  macroId: m.id,
+                  label: m.name,
+                  color: m.color,
+                };
+                return (
+                  <div
+                    key={m.id}
+                    className="cue-card"
+                    style={{ borderLeft: `3px solid ${m.color}`, padding: '8px 10px' }}
+                    draggable
+                    onDragStart={(e) => startDrag(e, payload)}
+                    onDoubleClick={() => onQuickAddEvent?.(payload)}
+                    title={`Drag onto timeline or double-click to stamp "${m.name}" at playhead`}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <div className="cue-card-name">{m.name}</div>
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          background: `${m.color}22`,
+                          color: m.color,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {m.badge}
+                      </span>
+                    </div>
+                    <div className="cue-card-meta" style={{ marginTop: 2 }}>
+                      <span>{m.sub}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </aside>
   );
-}
+});
+
+export default LightPalette;
