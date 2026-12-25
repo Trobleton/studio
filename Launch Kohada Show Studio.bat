@@ -1,11 +1,21 @@
 @echo off
+title Kohada Show Studio (GPUI)
 cd /d "%~dp0"
-if not exist "dist\index.html" (
-  echo Building Kohada Show Studio UI...
-  call npm run build
+
+if exist "target\release\kohada-show-studio.exe" (
+    start "" "target\release\kohada-show-studio.exe"
+    exit /b 0
 )
-if not exist "node_modules\electron\dist\electron.exe" (
-  echo Downloading Electron runtime...
-  node node_modules\electron\install.js
+
+if exist "target\debug\kohada-show-studio.exe" (
+    start "" "target\debug\kohada-show-studio.exe"
+    exit /b 0
 )
-start "" "node_modules\electron\dist\electron.exe" .
+
+echo Building Kohada Show Studio (GPUI)...
+cargo run --release
+if %errorlevel% neq 0 (
+    echo.
+    echo Build failed. Make sure Rust is installed and on your PATH.
+    pause
+)
