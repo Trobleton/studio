@@ -20,6 +20,7 @@ import { rehearsalWindow } from './lib/showReadiness.mjs';
 import ShowLauncher from './components/ShowLauncher';
 import MidiSetupView from './components/MidiSetupView';
 import { ShowPanel, BreakEditorPanel } from './components/ShowStrip';
+import ShowHistory from './components/ShowHistory';
 import TitleBar from './components/TitleBar';
 import { Toaster } from './components/ui/sonner';
 import { toast } from 'sonner';
@@ -1670,6 +1671,8 @@ export default function App() {
           >
             <Save size={15} />
           </button>
+
+          <ShowHistory show={show} savedShows={savedShows} onRestore={handleEditShow} />
 
           {/* File Popover */}
           <div style={{ position: 'relative' }}>
