@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import LightPalette from './components/LightPalette';
 import TimelineEditor from './components/TimelineEditor';
+import { rehearsalWindow } from './lib/showReadiness.mjs';
 import ShowLauncher from './components/ShowLauncher';
 import MidiSetupView from './components/MidiSetupView';
 import { ShowPanel, BreakEditorPanel } from './components/ShowStrip';
@@ -263,6 +264,7 @@ export default function App() {
     }
   }, []);
   const sendGoRef = useRef(sendGoAfterTile);
+  const rehearsalRef = useRef(null);
   const isPlayingShowRef = useRef(false);
 
   useEffect(() => {
@@ -436,6 +438,10 @@ export default function App() {
     setIsPlaying(false);
     setLiveBreakState(null);
     if (stopWholeShow) {
+      if (rehearsalRef.current) {
+        rehearsalRef.current = null;
+        midiEngine.triggerEvent({ type: 'release' });
+      }
       isPlayingShowRef.current = false;
       setIsPlayingShow(false);
     }
@@ -587,7 +593,10 @@ export default function App() {
         }
       };
 
-      src.start(0, clampedOffset);
+      const finalExcerpt = rehearsalRef.current && rehearsalRef.current.to === activeSongRef.current?.id;
+      const { end } = rehearsalWindow(rehearsalRef.current, activeSongRef.current?.id, buf.duration);
+      if (finalExcerpt) src.start(0, clampedOffset, Math.max(0, end - clampedOffset));
+      else src.start(0, clampedOffset);
       setIsPlaying(true);
       lastUiTimeSyncRef.current = performance.now();
       notifyPlayhead(clampedOffset);
@@ -598,6 +607,11 @@ export default function App() {
         const elapsed =
           playOffsetRef.current +
           (audioCtxRef.current.currentTime - playStartCtxTimeRef.current) * activeRate;
+
+        if (finalExcerpt && elapsed >= end) {
+          stopAudioInternal(true, true);
+          return;
+        }
 
         // 60/144fps GPU playhead update with zero React re-render cost
         notifyPlayhead(elapsed);
@@ -612,7 +626,7 @@ export default function App() {
         let firedAny = false;
         for (let i = cursor; i < events.length; i++) {
           const ev = events[i];
-          if (ev.time > elapsed + FADE_LOOKAHEAD_SEC) break;
+          if (ev.time > elapsed + FADE_LOOKAHEAD_SEC || (finalExcerpt && ev.time >= end)) break;
           // 1. Standalone FX-track Fade events: fire 40ms ahead automatically (no manual -0.03s offset needed)
           if (ev.type === 'fade') {
             if (!firedEventIdsRef.current.has(ev.id) && ev.time <= elapsed + FADE_LOOKAHEAD_SEC) {
@@ -746,7 +760,8 @@ export default function App() {
       if (!decoded && activeSongRef.current === item && isPlayingShowRef.current) {
         stopAudioInternal(true, true);
       } else if (decoded && isPlayingShowRef.current) {
-        await startPlaybackFrom(0);
+        const { start } = rehearsalWindow(rehearsalRef.current, item.id, decoded.audioBuffer.duration);
+        await startPlaybackFrom(start);
       }
     },
     [stopAudioInternal, decodeSongAudio, startPlaybackFrom, showToast]
@@ -754,6 +769,11 @@ export default function App() {
 
   useEffect(() => {
     advanceShowRef.current = () => {
+      if (rehearsalRef.current && rehearsalRef.current.to === activeSongRef.current?.id) {
+        stopAudioInternal(true, true);
+        showToast('Rehearsal complete');
+        return;
+      }
       const items = showRef.current.items || [];
       const curIdx = items.findIndex((i) => i.id === showRef.current.activeItemId);
       if (curIdx >= 0 && curIdx + 1 < items.length) {
@@ -1350,6 +1370,28 @@ export default function App() {
     setActiveTab('editor');
   };
 
+  const inspectItem = async (target, item, time = 0) => {
+    setLeftDockTab('show');
+    setShowLeftDock(true);
+    await handleEditShow({ ...target, activeItemId: item.id });
+    if (item.kind === 'song') handleSeek(time);
+  };
+
+  const rehearse = (target, from, to) => {
+    stopAudioInternal(true, true);
+    clearHistory();
+    const selected = { ...target, activeItemId: from.id };
+    showRef.current = selected;
+    setShow(selected);
+    setLeftDockTab('show');
+    setShowLeftDock(true);
+    setActiveTab('editor');
+    rehearsalRef.current = { from: from.id, to: to.id };
+    isPlayingShowRef.current = true;
+    setIsPlayingShow(true);
+    playShowItemAtIndex(selected.items.findIndex((item) => item.id === from.id));
+  };
+
   const handleLaunchShow = async (targetShow) => {
     await handleEditShow(targetShow);
     isPlayingShowRef.current = true;
@@ -1866,6 +1908,10 @@ export default function App() {
         {activeTab === 'launcher' && (
           <ShowLauncher
             shows={savedShows}
+            asset={kohadaShow}
+            midiReady={midiOutputs.some((out) => out.id === selectedPortId && out.state === 'connected')}
+            onInspectItem={inspectItem}
+            onRehearse={rehearse}
             activeShow={show}
             isPlaying={isPlaying || isPlayingShow}
             currentTime={currentTime}

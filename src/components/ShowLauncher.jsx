@@ -16,6 +16,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { midiEngine } from '../lib/kohadaMidi';
+import ShowReadiness from './ShowReadiness';
 import CueDiagram from './CueDiagram';
 
 function fmt(sec) {
@@ -27,6 +28,7 @@ function fmt(sec) {
 
 export default function ShowLauncher({
   shows,
+  asset, midiReady, onInspectItem, onRehearse,
   activeShow,
   isPlaying,
   currentTime,
@@ -46,6 +48,7 @@ export default function ShowLauncher({
   onNewShow,
   onImportKShow,
 }) {
+  const [checking, setChecking] = React.useState(null);
   const currentSection = activeShow?.sections?.find(
     (s) => currentTime >= s.start && currentTime < s.end
   );
@@ -54,6 +57,8 @@ export default function ShowLauncher({
 
   return (
     <div className="launcher-view">
+      {checking && <ShowReadiness show={checking} asset={asset} midiReady={midiReady}
+        onClose={() => setChecking(null)} onOpen={onInspectItem} onRehearse={onRehearse} />}
       {/* Header Row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
@@ -292,6 +297,10 @@ export default function ShowLauncher({
                   <span>{(s.events || []).length} light cues</span>
                 </div>
 
+                <button className="btn" onClick={() => setChecking(s)} disabled={isPlaying}
+                  title={isPlaying ? 'Stop playback to check this show' : 'Check audio, lighting and MIDI'}>
+                  <ShieldAlert size={14} /> Preflight &amp; rehearse
+                </button>
                 <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
                   <button
                     className="btn btn-emerald"
