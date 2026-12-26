@@ -306,6 +306,11 @@ ipcMain.handle('kohada:parseAsset', async (_evt, filePath, overrides = {}) => {
   return registerAtlases(parseKohadaShowAsset(filePath, getParserOptionsFromConfig(overrides)));
 });
 
+const history = require('./showHistory.cjs').createHistory(path.join(SHOWS_DIR, '.history'));
+ipcMain.handle('versions:list', () => history.list());
+ipcMain.handle('versions:read', (_event, key) => history.read(key));
+ipcMain.handle('versions:save', (_event, show, name) => history.save(show, name));
+
 ipcMain.handle('shows:list', async () => {
   ensureDirs();
   const files = fs.readdirSync(SHOWS_DIR).filter((f) => f.endsWith('.kshow.json'));
