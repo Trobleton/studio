@@ -189,22 +189,6 @@ export default function App() {
     [syncHistoryMeta]
   );
 
-  const handleUndo = useCallback(() => {
-    if (undoStackRef.current.length === 0) return;
-    const prev = undoStackRef.current.pop();
-    redoStackRef.current.push(showRef.current);
-    setShow(prev);
-    syncHistoryMeta();
-  }, [syncHistoryMeta]);
-
-  const handleRedo = useCallback(() => {
-    if (redoStackRef.current.length === 0) return;
-    const next = redoStackRef.current.pop();
-    undoStackRef.current.push(showRef.current);
-    setShow(next);
-    syncHistoryMeta();
-  }, [syncHistoryMeta]);
-
   // Resizable Left Dock width (persisted)
   const [paletteWidth, setPaletteWidth, resetPaletteWidth] = usePersistedSize(
     'palette_w',
@@ -247,8 +231,9 @@ export default function App() {
   const [sendGoAfterTile, setSendGoAfterTile] = useState(false);
 
   // Audio & Show Playback refs
-  const audioBufferRef = useRef(null);
-  const loadedAudioPathRef = useRef('');
+  const audioRef = useRef(null);
+  const loadIdRef = useRef(0);
+  const playbackIdRef = useRef(0);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const sourceNodeRef = useRef(null);
@@ -320,6 +305,10 @@ export default function App() {
     if (show.audioPath && (!show.items || show.items.length === 0)) return show;
     return null;
   }, [activeItem, show]);
+
+  useEffect(() => {
+    setLoopRange(null);
+  }, [show.id, activeItem?.id, activeSong?.audioPath]);
 
   const activeSongRef = useRef(activeSong);
   useEffect(() => {
@@ -401,10 +390,7 @@ export default function App() {
             const activeItem =
               (initialShow.items || []).find((i) => i.id === initialShow.activeItemId) ||
               (initialShow.items || []).find((i) => i.kind === 'song');
-            const audioPath = activeItem?.audioPath || initialShow.audioPath;
-            if (audioPath && (!api.audioExists || (await api.audioExists(audioPath)))) {
-              decodeSongAudio(audioPath);
-            }
+            if (activeItem?.kind === 'song') decodeSongAudio(activeItem.audioPath);
           }
         }
       } else {
@@ -430,6 +416,7 @@ export default function App() {
 
   // Stop audio & break timers
   const stopAudioInternal = useCallback((resetTime = false, stopWholeShow = false) => {
+    playbackIdRef.current++;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -463,52 +450,91 @@ export default function App() {
 
   // Decode audio for a specific song item without mutating show structure
   const decodeSongAudio = useCallback(
-    async (filePath) => {
-      if (!filePath) {
-        audioBufferRef.current = null;
-        loadedAudioPathRef.current = '';
+    async (filePath, { adding = false } = {}) => {
+      const loadId = ++loadIdRef.current;
+      if (filePath && audioRef.current?.path === filePath) {
+        setIsLoadingAudio(false);
+        setLoadingTrackName('');
+        return audioRef.current.analysis;
+      }
+      if (!adding) {
+        audioRef.current = null;
         setPeaks([]);
         setTransients([]);
-        return null;
       }
-      if (loadedAudioPathRef.current === filePath && audioBufferRef.current) {
-        return { audioBuffer: audioBufferRef.current };
+      if (!filePath) {
+        setIsLoadingAudio(false);
+        setLoadingTrackName('');
+        return null;
       }
       setLoadingTrackName(filePath.split(/[\\/]/).pop() || 'Audio Track');
       setIsLoadingAudio(true);
       try {
         const rawBuf = await window.kohadaAPI.readAudioFile(filePath);
+        if (loadId !== loadIdRef.current) return null;
         const analysis = await analyzeAudioBuffer(rawBuf);
-        audioBufferRef.current = analysis.audioBuffer;
-        loadedAudioPathRef.current = filePath;
+        if (loadId !== loadIdRef.current) return null;
+        audioRef.current = { path: filePath, analysis };
         setPeaks(analysis.peaks);
         setTransients(analysis.transients || []);
         return analysis;
       } catch (err) {
+        if (loadId !== loadIdRef.current) return null;
         console.error(err);
         showToast(`Failed to load audio: ${err.message}`);
         return null;
       } finally {
-        setIsLoadingAudio(false);
-        setLoadingTrackName('');
+        if (loadId === loadIdRef.current) {
+          setIsLoadingAudio(false);
+          setLoadingTrackName('');
+        }
       }
     },
     [showToast]
   );
+
+  const restoreSnapshot = useCallback((snapshot) => {
+    const target = snapshot.items.find((item) => item.id === snapshot.activeItemId) || snapshot.items[0];
+    const song = target?.kind === 'song' ? target : null;
+    if (song?.id !== activeSongRef.current?.id || song?.audioPath !== activeSongRef.current?.audioPath) {
+      stopAudioInternal(true, true);
+      activeSongRef.current = song;
+      decodeSongAudio(song?.audioPath);
+    }
+    setShow(snapshot);
+  }, [stopAudioInternal, decodeSongAudio]);
+
+  const handleUndo = useCallback(() => {
+    if (undoStackRef.current.length === 0) return;
+    const prev = undoStackRef.current.pop();
+    redoStackRef.current.push(showRef.current);
+    restoreSnapshot(prev);
+    syncHistoryMeta();
+  }, [syncHistoryMeta, restoreSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStackRef.current.length === 0) return;
+    const next = redoStackRef.current.pop();
+    undoStackRef.current.push(showRef.current);
+    restoreSnapshot(next);
+    syncHistoryMeta();
+  }, [syncHistoryMeta, restoreSnapshot]);
 
   // Forward ref for advancing to next item when playing the whole show
   const advanceShowRef = useRef(null);
 
   const startPlaybackFrom = useCallback(
     async (offsetSec = 0) => {
-      const buf = audioBufferRef.current;
-      if (!buf) {
+      const audio = audioRef.current;
+      const buf = audio?.analysis.audioBuffer;
+      if (!buf || audio.path !== activeSongRef.current?.audioPath) {
         showToast('No audio loaded for this song.');
         return;
       }
 
       stopAudioInternal(false, false);
 
+      const playbackId = playbackIdRef.current;
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
         audioCtxRef.current = new AudioCtx();
@@ -516,6 +542,7 @@ export default function App() {
       const ctx = audioCtxRef.current;
       if (ctx.state === 'suspended') {
         await ctx.resume();
+        if (playbackIdRef.current !== playbackId || audioRef.current !== audio) return;
       }
 
       const clampedOffset = Math.max(0, Math.min(buf.duration - 0.05, offsetSec));
@@ -530,16 +557,18 @@ export default function App() {
       gainNodeRef.current.gain.value = mutedRef.current ? 0 : volumeRef.current;
       src.connect(gainNodeRef.current);
 
-      const activeEvents = sortShowEvents(activeSongRef.current?.events || []);
+      let eventSource = activeSongRef.current?.events;
+      let events = sortShowEvents(eventSource);
+      let cursor = 0;
       firedEventIdsRef.current.clear();
       preFiredCueFadeIdsRef.current.clear();
       let initialFxFade = 3;
-      for (const ev of activeEvents) {
-        if (ev.time < clampedOffset - 0.02) {
-          firedEventIdsRef.current.add(ev.id);
-          if (ev.type === 'fade') initialFxFade = ev.fadeIndex ?? 3;
-          else if (ev.type === 'release') initialFxFade = 3;
-        }
+      for (const ev of events) {
+        if (ev.time >= clampedOffset - 0.02) break;
+        cursor++;
+        firedEventIdsRef.current.add(ev.id);
+        if (ev.type === 'fade') initialFxFade = ev.fadeIndex ?? 3;
+        else if (ev.type === 'release') initialFxFade = 3;
       }
       activeFxFadeRef.current = initialFxFade;
       // Sync Kohada LX modal fade state when starting playback mid-song
@@ -573,10 +602,17 @@ export default function App() {
         // 60/144fps GPU playhead update with zero React re-render cost
         notifyPlayhead(elapsed);
 
-        const events = sortShowEvents(activeSongRef.current?.events || []);
+        if (eventSource !== activeSongRef.current?.events) {
+          eventSource = activeSongRef.current?.events;
+          events = sortShowEvents(eventSource);
+          cursor = 0;
+        }
+        while (cursor < events.length && firedEventIdsRef.current.has(events[cursor].id)) cursor++;
         const FADE_LOOKAHEAD_SEC = 0.04; // Fire Fade 40ms early so co-timed Cues always land dead-on the beat
         let firedAny = false;
-        for (const ev of events) {
+        for (let i = cursor; i < events.length; i++) {
+          const ev = events[i];
+          if (ev.time > elapsed + FADE_LOOKAHEAD_SEC) break;
           // 1. Standalone FX-track Fade events: fire 40ms ahead automatically (no manual -0.03s offset needed)
           if (ev.type === 'fade') {
             if (!firedEventIdsRef.current.has(ev.id) && ev.time <= elapsed + FADE_LOOKAHEAD_SEC) {
@@ -707,7 +743,9 @@ export default function App() {
       // Song item
       activeSongRef.current = item;
       const decoded = await decodeSongAudio(item.audioPath);
-      if (decoded && isPlayingShowRef.current) {
+      if (!decoded && activeSongRef.current === item && isPlayingShowRef.current) {
+        stopAudioInternal(true, true);
+      } else if (decoded && isPlayingShowRef.current) {
         await startPlaybackFrom(0);
       }
     },
@@ -855,10 +893,8 @@ export default function App() {
       setSelectedEventId(null);
       setLoopRange(null);
       setShow((prev) => ({ ...prev, activeItemId: itemId }));
-      if (target.kind === 'song') {
-        activeSongRef.current = target;
-        await decodeSongAudio(target.audioPath);
-      }
+      activeSongRef.current = target.kind === 'song' ? target : null;
+      await decodeSongAudio(activeSongRef.current?.audioPath);
     },
     [stopAudioInternal, decodeSongAudio]
   );
@@ -872,7 +908,7 @@ export default function App() {
       }
       stopAudioInternal(true, true);
       clearHistory();
-      const analysis = await decodeSongAudio(filePath);
+      const analysis = await decodeSongAudio(filePath, { adding: true });
       if (!analysis) return;
 
       const resolvedName = fileName || filePath.split(/[\\/]/).pop() || 'New Song.mp3';
@@ -982,7 +1018,7 @@ export default function App() {
     stopAudioInternal(true, true);
     const picked = await window.kohadaAPI.openAudioDialog();
     if (!picked) return;
-    const analysis = await decodeSongAudio(picked.filePath);
+    const analysis = await decodeSongAudio(picked.filePath, { adding: true });
     if (!analysis) return;
 
     const cleanTitle = (picked.fileName || 'New Song').replace(/\.[^.]+$/, '');
@@ -1081,14 +1117,7 @@ export default function App() {
       activeItemId: nextActive?.id || null,
       updatedAt: Date.now(),
     }));
-    if (nextActive?.kind === 'song') {
-      await decodeSongAudio(nextActive.audioPath);
-    } else if (!nextActive) {
-      audioBufferRef.current = null;
-      loadedAudioPathRef.current = '';
-      setPeaks([]);
-      setTransients([]);
-    }
+    await decodeSongAudio(nextActive?.kind === 'song' ? nextActive.audioPath : null);
   };
 
   const handleUpdateBreakItem = (updatedBreak) => {
@@ -1120,7 +1149,8 @@ export default function App() {
       }
 
       stopAudioInternal(true, true);
-      const analysis = await decodeSongAudio(audioPath);
+      const analysis = await decodeSongAudio(audioPath, { adding: true });
+      if (!analysis) return;
 
       const songObj = {
         id: mergeMode ? curSong.id : `song_${Date.now()}`,
@@ -1281,7 +1311,7 @@ export default function App() {
       return;
     }
     const saved = await window.kohadaAPI.saveShow(currentShow);
-    setShow(normalizeShow(saved));
+    setShow((latest) => latest === currentShow ? { ...latest, id: saved.id, updatedAt: saved.updatedAt } : latest);
     const list = await window.kohadaAPI.listShows();
     setSavedShows((list || []).map(normalizeShow));
     showToast(`Saved "${saved.title}"!`);
@@ -1312,12 +1342,11 @@ export default function App() {
     stopAudioInternal(true, true);
     clearHistory();
     const norm = normalizeShow(targetShow);
+    setLoopRange(null);
     setShow(norm);
-    const firstSong = norm.items.find((i) => i.id === norm.activeItemId && i.kind === 'song') || norm.items.find((i) => i.kind === 'song');
-    if (firstSong?.audioPath) {
-      activeSongRef.current = firstSong;
-      await decodeSongAudio(firstSong.audioPath);
-    }
+    const item = norm.items.find((i) => i.id === norm.activeItemId) || norm.items[0];
+    activeSongRef.current = item?.kind === 'song' ? item : null;
+    await decodeSongAudio(activeSongRef.current?.audioPath);
     setActiveTab('editor');
   };
 
@@ -1857,10 +1886,7 @@ export default function App() {
               stopAudioInternal(true, true);
               clearHistory();
               setShow(createEmptyShow());
-              setPeaks([]);
-              setTransients([]);
-              audioBufferRef.current = null;
-              loadedAudioPathRef.current = '';
+              decodeSongAudio(null);
               setActiveTab('editor');
             }}
             onImportKShow={handleImportKShow}
