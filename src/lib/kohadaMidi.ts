@@ -97,6 +97,8 @@ export interface TriggerEventOptions {
 export interface RestoreStateOptions {
   sendGoAfterTile?: boolean;
   stepDelayMs?: number;
+  /** Runs once the last restore message is out. Not called when the restore is cancelled. */
+  onDone?: () => void;
 }
 
 export class KohadaMidiEngine {
@@ -112,6 +114,10 @@ export class KohadaMidiEngine {
   activeHolds: Set<number>;
   bpmTimers: Array<ReturnType<typeof setTimeout>>;
   scheduledTimers: Array<ReturnType<typeof setTimeout>>;
+  holdTimers: Map<number, ReturnType<typeof setTimeout>>;
+  lastTapAt: number;
+  /** Silence needed before a new TAP burst: Kohada LX keeps averaging taps less than 2s apart. */
+  tapResetMs: number;
 
   constructor() {
     this.access = null;
@@ -126,6 +132,9 @@ export class KohadaMidiEngine {
     this.activeHolds = new Set();
     this.bpmTimers = [];
     this.scheduledTimers = [];
+    this.holdTimers = new Map();
+    this.lastTapAt = 0;
+    this.tapResetMs = 2050;
   }
 
   async init(): Promise<MidiOutputInfo[]> {
@@ -336,6 +345,21 @@ export class KohadaMidiEngine {
     this.bpmTimers = [];
   }
 
+  /** Holds a pad down (NoteOn now, NoteOff after holdMs); releaseAllHolds ends it early. */
+  _hold(note: number, holdMs: number, onLabel: string, offLabel: string): void {
+    clearTimeout(this.holdTimers.get(note));
+    this.activeHolds.add(note);
+    this.sendNoteOn(note, 127, onLabel);
+    this.holdTimers.set(
+      note,
+      setTimeout(() => {
+        this.holdTimers.delete(note);
+        this.activeHolds.delete(note);
+        this.sendNoteOff(note, offLabel);
+      }, holdMs)
+    );
+  }
+
   /**
    * Syncs Kohada LX's BPM by sending a precise burst of TAP MIDI pulses (K_TAP).
    * ShowSyncCoordinator.TapTempo() clamps BPM to [40, 300] (0.1 BPM precision),
@@ -350,9 +374,11 @@ export class KohadaMidiEngine {
     const baseLabel = label || `BPM ${safeBpm}`;
 
     this.clearBpmTimers();
+    const startDelayMs = Math.max(0, this.lastTapAt + this.tapResetMs - Date.now());
     for (let i = 0; i < count; i++) {
-      const delayMs = Math.round(i * intervalMs);
+      const delayMs = startDelayMs + Math.round(i * intervalMs);
       const fire = () => {
+        this.lastTapAt = Date.now();
         this.sendNotePulse(tapNote, `${baseLabel} (tap ${i + 1}/${count})`, 25);
       };
       if (delayMs === 0) {
@@ -387,11 +413,10 @@ export class KohadaMidiEngine {
         const fire = () => {
           this.sendNotePulse(note, `CUE: ${evt.label || `Slot ${evt.slot}`}`);
           if (options.sendGoAfterTile) {
-            setTimeout(() => this.sendNotePulse(m.go, 'GO'), 35);
+            this._schedule(() => this.sendNotePulse(m.go, 'GO'), 35);
           }
         };
-        if (totalDelay > 0) setTimeout(fire, totalDelay);
-        else fire();
+        this._schedule(fire, totalDelay);
         break;
       }
       case 'hit': {
@@ -399,16 +424,8 @@ export class KohadaMidiEngine {
         const hitIdx = evt.hitIndex ?? 0;
         const note = m.hits[hitIdx];
         const holdMs = Math.max(80, Math.round((evt.duration || 0.5) * 1000));
-        const fire = () => {
-          this.activeHolds.add(note);
-          this.sendNoteOn(note, 127, `HIT ON: ${evt.label || `HIT ${hitIdx + 1}`}`);
-          setTimeout(() => {
-            this.activeHolds.delete(note);
-            this.sendNoteOff(note, `HIT OFF: ${evt.label || `HIT ${hitIdx + 1}`}`);
-          }, holdMs);
-        };
-        if (pageDelay > 0) setTimeout(fire, pageDelay);
-        else fire();
+        const name = evt.label || `HIT ${hitIdx + 1}`;
+        this._schedule(() => this._hold(note, holdMs, `HIT ON: ${name}`, `HIT OFF: ${name}`), pageDelay);
         break;
       }
       case 'accent': {
@@ -417,12 +434,7 @@ export class KohadaMidiEngine {
         if (idx === 2) {
           // STROBE is holdable
           const holdMs = Math.max(80, Math.round((evt.duration || 0.5) * 1000));
-          this.activeHolds.add(note);
-          this.sendNoteOn(note, 127, 'STROBE ON');
-          setTimeout(() => {
-            this.activeHolds.delete(note);
-            this.sendNoteOff(note, 'STROBE OFF');
-          }, holdMs);
+          this._hold(note, holdMs, 'STROBE ON', 'STROBE OFF');
         } else {
           this.sendNotePulse(note, idx === 0 ? 'WHITE' : 'BLACKOUT');
         }
@@ -469,6 +481,30 @@ export class KohadaMidiEngine {
   }
 
   /**
+   * Puts another look up mid-song, after an edit, and then WHITE (0) or BLACKOUT (1), which the look
+   * would clear. The steps are chained, so they stay in order when timers run late.
+   */
+  sendLook(
+    cue: { page: number; slot: number; label?: string },
+    options: { fadeIndex: number; accentIndex: number | null; sendGoAfterTile: boolean }
+  ): void {
+    const m = this.midiMap;
+    const { accentIndex } = options;
+    const accent = () => {
+      if (accentIndex !== null) this.triggerEvent({ type: 'accent', accentIndex });
+    };
+    const delay = Math.max(this.ensurePage(cue.page), this.ensureFade(options.fadeIndex));
+    this._schedule(() => {
+      this.sendNotePulse(m.tiles[cue.slot], `CUE: ${cue.label || `Slot ${cue.slot}`}`);
+      this._schedule(() => {
+        if (!options.sendGoAfterTile) return accent();
+        this.sendNotePulse(m.go, 'GO');
+        this._schedule(accent, 35);
+      }, 35);
+    }, delay);
+  }
+
+  /**
    * Stops live lighting output on pause/stop without risking a toggle flip:
    * sends Release All first (clearing blackout/white/mutes/color/speed/fade and holds),
    * then sends Blackout so the rig goes dark and still regardless of prior toggle state.
@@ -487,18 +523,49 @@ export class KohadaMidiEngine {
   /**
    * Resets Kohada LX to defaults (Release All) and applies the persistent lighting state
    * in effect at a playback/seek position. Returns total delay in ms until all restore
-   * messages have been dispatched so playback can avoid racing with scheduled restores.
+   * messages are due. Timers run late on a busy frame, so playback waits for `onDone` instead.
+   * (The TAP burst for the tempo keeps running after that; playback does not wait for it.)
+   *
+   * Order: Release All, tempo, master/speed/color/mutes, cue, fade mode, held HIT / STROBE,
+   * then WHITE / BLACKOUT (a cue, HIT or STROBE would clear those).
    */
   restorePlaybackState(state: PlaybackState, options: RestoreStateOptions = {}): number {
     const m = this.midiMap;
     const stepMs = Math.max(0, options.stepDelayMs ?? 30);
     const sendGo = !!options.sendGoAfterTile;
+    const clampPage = (page: number) => Math.max(0, Math.min(this.maxPage, page | 0));
 
     this.releaseAllHolds();
     this.activeFadeIndex = 3;
     this.sendNotePulse(m.releaseAll, 'RESTORE: RELEASE ALL', 25);
 
+    const applyHoldsAndAccents = () => {
+      this.ensureFade(state.fadeIndex);
+      const finish = () => {
+        const { hit, strobe } = state;
+        if (hit) {
+          const name = hit.label || `HIT ${hit.hitIndex + 1}`;
+          const holdMs = Math.max(80, Math.round(hit.remainingSec * 1000));
+          this._hold(m.hits[hit.hitIndex], holdMs, `RESTORE: HIT ON ${name}`, `HIT OFF: ${name}`);
+        }
+        if (strobe) {
+          const holdMs = Math.max(80, Math.round(strobe.remainingSec * 1000));
+          this._hold(m.accents[2], holdMs, 'RESTORE: STROBE ON', 'STROBE OFF');
+        }
+        if (state.white) {
+          this.sendNotePulse(m.accents[0], 'RESTORE: WHITE', 25);
+        } else if (state.blackout) {
+          this.sendNotePulse(m.accents[1], 'RESTORE: BLACKOUT', 25);
+        }
+        options.onDone?.();
+      };
+      this._schedule(finish, state.hit ? this.ensurePage(state.hit.page) : 0);
+    };
+
     const applyPersistent = () => {
+      // Tempo first: cue fades and sequences run on it. Release All does not reset it.
+      if (state.bpm) this.sendBpmTapBurst(state.bpm, 4, `RESTORE: BPM ${state.bpm}`);
+
       // Grand Master is not reset by Release All, so always restore it explicitly.
       const masterVal = Math.round(((state.masterValue ?? 100) / 100) * 127);
       this.sendCC(m.masterCC, masterVal, `RESTORE: MASTER ${state.masterValue ?? 100}%`);
@@ -525,18 +592,8 @@ export class KohadaMidiEngine {
         }
       }
 
-      const applyAccentsAndFade = () => {
-        this.ensureFade(state.fadeIndex);
-        if (state.white) {
-          this.sendNotePulse(m.accents[0], 'RESTORE: WHITE', 25);
-        } else if (state.blackout) {
-          this.sendNotePulse(m.accents[1], 'RESTORE: BLACKOUT', 25);
-        }
-      };
-
       if (state.cue) {
-        // Snap the restored cue in immediately, then restore modal fade and white/blackout
-        // (cue triggers clear white/blackout in Kohada LX, so accents must follow the cue).
+        // Snap the restored cue in immediately; modal fade, holds and white/blackout follow it.
         const fadeDelay = this.ensureFade(0);
         const pageDelay = this.ensurePage(state.cue.page);
         const cueDelay = Math.max(fadeDelay, pageDelay);
@@ -551,28 +608,33 @@ export class KohadaMidiEngine {
             }, stepMs);
           }
           const postCueDelay = sendGo ? stepMs * 2 : stepMs;
-          this._schedule(applyAccentsAndFade, postCueDelay);
+          this._schedule(applyHoldsAndAccents, postCueDelay);
         }, cueDelay);
       } else {
-        applyAccentsAndFade();
+        applyHoldsAndAccents();
       }
     };
 
     this._schedule(applyPersistent, stepMs);
 
-    if (!state.cue) {
-      return stepMs;
+    let totalMs = stepMs;
+    let page = this.currentPage;
+    if (state.cue) {
+      const cuePage = clampPage(state.cue.page);
+      totalMs += Math.max(25, Math.abs(cuePage - page) * 30) + (sendGo ? stepMs * 2 : stepMs);
+      page = cuePage;
     }
-    const targetPage = Math.max(0, Math.min(this.maxPage, state.cue.page | 0));
-    const pageDelay = Math.abs(targetPage - this.currentPage) * 30;
-    const cueDelay = Math.max(25, pageDelay);
-    const postCueDelay = sendGo ? stepMs * 2 : stepMs;
-    return stepMs + cueDelay + postCueDelay;
+    if (state.hit) totalMs += Math.abs(clampPage(state.hit.page) - page) * 30;
+    return totalMs;
   }
 
   releaseAllHolds() {
     this.clearBpmTimers();
     this.cancelScheduledState();
+    for (const id of this.holdTimers.values()) {
+      clearTimeout(id);
+    }
+    this.holdTimers.clear();
     for (const note of this.activeHolds) {
       this.sendNoteOff(note, 'STOP HOLD');
     }

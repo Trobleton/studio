@@ -1,0 +1,285 @@
+# s=speed c=color m=master b=bpm q=cue/fade h=hit/beats x=strobe beats B=blackout until W=white until R=release
+[sec_audio_0]
+0 R b115 s0.5 cPurple m28 q:K02_RearSilhouette/slow
+1.63 cAmber m40 q:Cue_I12_AmberVault/fast
+3.21 cPurple m55 q:Cue_K12_RoseStill/fast
+4.71 m34
+5.71 cBlue m60 q:B21_VerticalCharge/fast
+6.92 s2.0 cCyan m80 q:Cue_B14_InwardPressure/snap
+7.72 x1
+[sec_audio_1]
+8.39 s1.0 cCool_White m100 q:N_GlacierFan/snap h:H07_SplitWhite/0.9
+8.91 cPurple
+9.43 cCool_White m70 q:D17_Monolith/snap
+11.12 cBlue m100 q:D20_LaserTraverse/snap h:H04_LaserStrike/1.4
+12.30 cPurple q:D07_VioletBlades/snap
+13.10 B13.50
+13.52 cAmber m45 q:I04_GoldCanopy/snap
+14.47 cPurple m100 q:Cue_D12_VioletBraid/snap h:N_VioletBurst/1.4
+[sec_audio_2]
+15.75 s1.0 cPurple m85 q:B21_VerticalCharge/fast
+16.18 B16.68
+16.73 s2.0 cRed m100 q:D03_ScarletGrid/snap h:Cue_H16_FinalWhite/1.4
+17.77 h:H17_WhiteStamp/1
+18.82 cBlue q:P4_D3_CHROME_PULSE/fast
+19.86 h:H03_RedRoof/1.4
+20.91 cPurple q:D02_IceDiagonals/fast
+21.43 h:H07_SplitWhite/1
+22.73 h:Cue_H16_FinalWhite/0.4
+22.99 cBlue q:P4_D3_CHROME_PULSE/fast
+24.04 h:N_VioletBurst/1.4
+25.08 cPurple q:D02_IceDiagonals/fast
+[sec_audio_3]
+25.62 s2.0 cBlue m90 q:D05_LaserAlley/snap
+26.40 cAmber h:H01_WarmImpact/1.4
+27.17 cBlue q:D02_IceDiagonals/fast
+28.21 h:N_ChromeShutter/1.4
+29.25 m80 q:D05_LaserAlley/fast
+30.30 h:H04_LaserStrike/1.4
+31.34 m95 q:N_HorizonBlades/fast
+32.12 cPurple h:N_VioletBurst/1.4
+33.17 B33.40
+33.43 s1.0 cBlue m70 q:K22_RandomNeedles/snap
+34.73 B34.95
+35.77 B36.00
+37.60 cPurple m76 q:N_RoomTide/fast
+38.65 cAmber h:Cue_H09_WarmAudience/1.2
+39.30 cPurple
+39.69 q:D07_VioletBlades/fast
+41.77 cCyan q:K22_RandomNeedles/fast h:H07_SplitWhite/0.8
+42.30 cMagenta h:N_RubyFlip/1
+42.82 cPurple
+43.86 cCyan m72 q:N_RoomTide/fast
+45.47 B45.68
+45.95 cPurple q:D07_VioletBlades/fast
+48.04 cCool_White m85 q:I17_ConcreteAisle/snap h:H20_AxisStamp/1
+49.08 s2.0 cCyan m100 q:D04_CyanScissors/snap h:H02_IceCross/1.4
+50.12 q:N_GlacierFan/fast
+51.17 h:Cue_H11_SilverFocus/1.4
+52.21 s1.0 cPurple m60 q:N_VioletRunner/fast
+54.30 cBlue m74 q:K22_RandomNeedles/fast
+56.38 cPurple q:D07_VioletBlades/fast
+57.95 h:N_ChromeShutter/0.9
+58.47 s2.0 cCyan m100 q:D04_CyanScissors/snap h:Cue_H10_IceRoof/1.4
+60.56 s1.0 cPurple m80 q:N_PistonWave/fast
+61.60 cCyan m45 q:Cue_I14_FarConstellation/fast
+62.64 cPurple m80 q:B04_PrismLadder/fast
+63.68 h:N_VioletBurst/1.4
+64.73 s2.0 cMagenta m92 q:B03_SideExchange/fast
+65.77 cCool_White x1.4
+66.55 B66.88
+[sec_audio_7]
+66.94 s1.0 cCyan m100 q:D08_FullDimension/snap h:H02_IceCross/1.4
+68.39 h:H07_SplitWhite/0.9
+68.91 s2.0 q:P4_D7_ICE_RIBBON/fast
+70.47 h:Cue_H10_IceRoof/0.9
+70.99 s1.0 cBlue q:D08_FullDimension/fast
+72.56 W72.98
+73.08 s2.0 cCyan q:D04_CyanScissors/fast h:Cue_H13_CyanFlood/1.4
+75.17 s1.0 cBlue q:N_GlacierFan/fast
+75.69 h:N_ChromeShutter/1.4
+76.73 W77.15
+77.25 s2.0 cCyan q:D04_CyanScissors/fast
+78.30 B78.52
+79.34 s1.0 cPurple m88 q:D07_VioletBlades/fast
+79.86 h:Cue_H16_FinalWhite/0.8
+81.43 s2.0 cBlue m100 q:P4_D7_ICE_RIBBON/fast h:N_TideSlam/1.4
+83.51 s1.0 q:D08_FullDimension/fast
+84.30 cCool_White m45 q:D17_Monolith/snap
+85.32 B85.57
+[sec_audio_8]
+85.62 s2.0 cMagenta m100 q:P4_D2_TWIN_NEEDLES/snap h:H04_LaserStrike/1.4
+87.69 q:N_HorizonBlades/fast
+88.21 h:Cue_H25_LaserSwipe/1.4
+89.25 cCyan
+89.77 cMagenta q:P4_D2_TWIN_NEEDLES/fast
+90.82 h:N_VioletBurst/1.4
+91.86 q:N_HorizonBlades/fast
+92.38 h:H18_LaserStamp/1
+93.17 cCyan x0.9
+93.69 cMagenta
+[sec_audio_9]
+94.04 s1.0 cBlue m100 q:D08_FullDimension/snap h:Cue_H15_WingSnap/1.4
+95.25 B95.50
+96.04 s2.0 cPurple q:P4_D6_VIOLET_RELAY/fast
+97.08 cPink h:N_RubyFlip/1.4
+98.12 s1.0 cCyan q:P4_D2_TWIN_NEEDLES/fast
+98.64 h:Cue_H25_LaserSwipe/1.4
+100.21 s2.0 cMagenta q:N_HorizonBlades/fast
+101.26 h:H04_LaserStrike/1.4
+102.30 s1.0 cPurple m80 q:D07_VioletBlades/fast
+102.87 B103.34
+104.38 s2.0 cPink m100 q:P4_D2_TWIN_NEEDLES/fast h:H18_LaserStamp/1.4
+105.42 cCyan
+106.47 s1.0 cBlue m78 q:K22_RandomNeedles/fast
+107.51 cRed h:Cue_H12_RedCross/1.4
+108.56 s2.0 cBlue m92 q:Cue_D12_VioletBraid/fast
+109.60 h:Cue_H15_WingSnap/1.4
+110.64 s1.0 cOrange m100 q:Cue_D16_GoldenAnswer/snap h:H01_WarmImpact/1.4
+111.69 cBlue
+112.73 s2.0 cAmber q:D04_CyanScissors/fast
+113.25 h:H19_AmberAudience/1
+113.77 cBlue
+114.30 cCyan x0.7
+114.82 s1.0 cPurple q:D08_FullDimension/fast h:N_VioletBurst/1.4
+116.91 s2.0 cCyan m85 q:P4_D7_ICE_RIBBON/fast
+117.95 h:Cue_H13_CyanFlood/1
+118.58 W118.87
+118.99 cPink m100 q:P4_D2_TWIN_NEEDLES/snap h:H04_LaserStrike/1.4
+121.08 s1.0 q:N_HorizonBlades/fast
+121.60 h:Cue_H16_FinalWhite/0.8
+122.12 cAmber
+123.17 s2.0 cPink q:P4_D2_TWIN_NEEDLES/fast h:Cue_H25_LaserSwipe/1.4
+124.99 W125.45
+125.51 s1.0 cPurple q:N_HorizonBlades/snap
+[sec_audio_11]
+126.50 s0.5 cAmber m60 q:Cue_I12_AmberVault/snap
+127.05 B127.30
+127.34 b140 cCool_White m100 q:D17_Monolith/snap h:Cue_H16_FinalWhite/1.4
+128.20 cBlue
+129.06 q:Cue_D13_RedLattice/snap h:Cue_H10_IceRoof/1.4
+130.77 cMagenta q:N_BrassPendulum/snap h:N_VioletBurst/1.4
+132.49 cPink q:Cue_D13_RedLattice/snap h:H04_LaserStrike/1.4
+133.78 cCyan q:N_GlacierFan/snap h:H07_SplitWhite/1.4
+[sec_audio_12]
+134.68 b140 s0.5 cPurple m42 q:K19_VioletFall/fast
+136.66 s1.0 cPink m85 q:N_PinkOrbit/snap h:N_RubyFlip/1.4
+138.06 h:H18_LaserStamp/1
+139.51 B140.85
+140.89 s0.5 cCool_White m30 q:K08_QuietReturn/snap
+141.70 m18
+[sec_audio_13]
+142.18 b150 s1.0 cPink m85 q:P4_D1_PRISM_DRIVE/snap h:Cue_H15_WingSnap/1.4
+143.82 cBlue q:N_PinkOrbit/fast
+144.62 h:N_TideSlam/1.4
+145.42 cMagenta m62 q:D07_VioletBlades/fast
+147.02 cCyan m72 q:N_TealStutter/fast
+148.22 cPink m90
+[sec_audio_14]
+148.73 b150 s1.0 cPink m88 q:P4_D1_PRISM_DRIVE/snap h:Cue_H15_WingSnap/1
+150.22 cPurple m55 q:N_VioletRunner/fast
+151.42 cPink m95 q:P4_D2_TWIN_NEEDLES/fast h:H04_LaserStrike/1.4
+153.42 cPurple m85 q:N_PinkOrbit/fast
+154.22 h:N_VioletBurst/1.4
+155.02 cCyan q:P4_D1_PRISM_DRIVE/fast
+156.16 B156.55
+156.62 cMagenta m70 q:D07_VioletBlades/snap
+157.82 cBlue h:Cue_H10_IceRoof/0.9
+158.22 m85 q:P4_D1_PRISM_DRIVE/fast
+159.02 cCyan m66 q:N_TealStutter/fast
+160.42 cPink m90 q:N_PinkOrbit/fast
+161.08 W161.40
+161.42 cAmber m100 q:D06_WhiteRebound/snap h:H01_WarmImpact/1.2
+162.02 cCool_White m60 q:D18_ShearWings/snap
+163.42 m75
+164.62 m95 q:D17_Monolith/snap h:H17_WhiteStamp/1
+165.42 h:N_ChromeShutter/1.4
+166.26 B166.92
+166.96 cBlue m100 q:D08_FullDimension/snap
+167.42 h:H07_SplitWhite/0.9
+167.90 cRed q:D03_ScarletGrid/snap h:H03_RedRoof/1.4
+169.42 s2.0 cPurple q:D23_ChromaticVault/fast
+170.22 h:Cue_H12_RedCross/1.4
+171.02 s1.0 cRed q:Cue_D13_RedLattice/fast
+172.22 h:Cue_H16_FinalWhite/0.8
+172.62 s2.0 q:D23_ChromaticVault/fast
+174.22 s1.0 q:D03_ScarletGrid/fast
+175.42 h:H03_RedRoof/0.9
+175.82 s2.0 q:D24_PulseGallery/fast
+177.42 s1.0 q:D03_ScarletGrid/fast h:N_RubyFlip/1.4
+179.02 s2.0 cMagenta q:D23_ChromaticVault/fast
+179.82 cRed
+180.62 s1.0 cPurple m80 q:D24_PulseGallery/fast
+181.02 h:N_SummitFlash/1
+183.02 cRed m100 q:D03_ScarletGrid/snap h:Cue_H12_RedCross/1.4
+185.42 s2.0 q:D23_ChromaticVault/fast
+186.22 cPurple
+187.02 s1.0 cRed q:Cue_D13_RedLattice/fast h:H03_RedRoof/1.4
+188.62 q:D03_ScarletGrid/fast
+189.02 x1.8
+189.82 cCyan m75 q:N_TealStutter/snap
+191.42 cPurple m92 q:P4_D2_TWIN_NEEDLES/fast h:H04_LaserStrike/1.4
+193.02 cBlue
+[sec_audio_16]
+193.82 b115 s0.5 cAmber m24 q:Cue_I11_TwinNeedles/snap
+195.90 s1.0 cBlue m48 q:B21_VerticalCharge/fast
+196.73 h:H24_NegativePrint/1
+197.99 cPurple m58 q:B04_PrismLadder/fast
+199.03 h:N_VioletBurst/1.4
+200.08 m72 q:B03_SideExchange/fast
+202.17 s2.0 cBlue m88 q:B01_SplitGate/fast h:H02_IceCross/1.4
+204.25 cCyan m100 q:B07_LiptoSky/fast
+204.73 h:Cue_H16_FinalWhite/1
+205.30 cMagenta x1.5
+206.12 B206.30
+[sec_audio_17]
+206.34 s1.0 cOrange m100 q:N_GlacierFan/snap h:Cue_H12_RedCross/0.9
+206.86 cCyan
+207.91 h:H07_SplitWhite/0.9
+208.43 s2.0 cBlue m88 q:D20_LaserTraverse/fast
+209.47 h:Cue_H25_LaserSwipe/1.4
+210.51 s1.0 cCyan m100 q:D08_FullDimension/fast h:Cue_H13_CyanFlood/1.4
+211.56 cPurple
+212.60 s2.0 cBlue m86 q:P4_D3_CHROME_PULSE/fast
+213.21 B213.42
+214.17 B214.38
+214.69 s1.0 m95 q:D20_LaserTraverse/fast
+215.50 cCool_White m40 q:K08_QuietReturn/snap
+[sec_audio_18]
+216.79 s2.0 cBlue m85 q:P4_D3_CHROME_PULSE/snap
+217.29 cRed m100 q:D03_ScarletGrid/snap h:H03_RedRoof/1.4
+218.34 cCyan q:D02_IceDiagonals/fast
+218.86 cPink h:N_RubyFlip/1
+219.38 cPurple m75
+220.42 s1.0 cBlue m100 q:D08_FullDimension/fast
+220.95 cCool_White h:Cue_H11_SilverFocus/0.9
+221.47 m45
+221.90 x1
+222.50 W222.76
+[sec_audio_19]
+222.81 s1.0 cCyan m100 q:D08_FullDimension/snap
+223.03 h:Cue_H13_CyanFlood/1.4
+224.07 h:H05_FloorCrown/1
+225.12 s2.0 q:D04_CyanScissors/fast
+226.16 h:H02_IceCross/1
+227.21 s1.0 cBlue m80 q:D20_LaserTraverse/fast
+228.25 cCool_White h:Cue_H16_FinalWhite/0.9
+228.77 cBlue
+229.30 s2.0 cPurple m100 q:P4_D6_VIOLET_RELAY/fast h:Cue_H15_WingSnap/1.4
+231.38 s1.0 cAmber q:Cue_D16_GoldenAnswer/snap h:H01_WarmImpact/1.4
+232.42 cRed
+232.95 cMagenta
+233.47 s2.0 cBlue m88 q:P4_D3_CHROME_PULSE/fast
+235.56 s1.0 m100 q:P4_D2_TWIN_NEEDLES/fast
+236.08 cPink h:H04_LaserStrike/1.4
+237.64 s2.0 q:N_HorizonBlades/fast
+238.69 h:Cue_H25_LaserSwipe/1.4
+239.73 s1.0 cCyan m70 q:K22_RandomNeedles/fast
+240.78 cBlue
+241.82 s2.0 m90 q:D20_LaserTraverse/fast
+242.34 cPink m100 h:H18_LaserStamp/1.4
+243.90 s1.0 q:P4_D2_TWIN_NEEDLES/fast
+244.42 cPurple h:H07_SplitWhite/0.9
+245.99 s2.0 cBlue q:P4_D7_ICE_RIBBON/fast
+248.08 s1.0 q:D08_FullDimension/fast h:H04_LaserStrike/1.4
+249.12 cPurple
+250.16 s2.0 q:P4_D6_VIOLET_RELAY/fast
+251.08 B251.41
+251.43 cMagenta m60
+252.25 s1.0 cBlue m80 q:K22_RandomNeedles/fast
+254.34 s2.0 cPink m100 q:P4_D2_TWIN_NEEDLES/snap h:N_RubyFlip/1.4
+255.38 h:Cue_H25_LaserSwipe/1
+256.42 s1.0 cCool_White q:D03_ScarletGrid/snap h:Cue_H16_FinalWhite/1.4
+257.46 cMagenta
+258.51 s2.0 cCyan q:D08_FullDimension/fast h:H02_IceCross/1
+[sec_audio_22]
+259.69 s1.0 cBlue m90 q:D05_LaserAlley/snap h:H18_LaserStamp/1
+260.60 cPurple q:D07_VioletBlades/fast
+261.64 cCool_White m100 q:N_GlacierFan/snap h:H02_IceCross/1
+262.68 cRed m75 q:Cue_D13_RedLattice/snap
+263.20 cPink q:D22_RakedStrobe/snap h:N_RubyFlip/1
+264.22 cCool_White m100 x0.9
+264.77 cPink m72 q:Cue_K12_RoseStill/snap h:H08_FinalAperture/1
+266.72 cRed m20
+267 q:K02_RearSilhouette/default
+267.40 m0

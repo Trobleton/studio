@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 import { parseKohadaShowAsset, type ParserOptions } from './kohadaParser';
+import { readCueSteps } from './cueSteps';
 import { PlaylistDownloader } from './playlistDownloader';
 import { createDialogSeam } from './dialogSeam';
 import { installCloseGuard } from './closeGuard';
@@ -12,6 +13,7 @@ import { readRegistry } from './projectStore';
 import { createHistory, type VersionedShow } from './showHistory';
 import { registerBundleExportIpc } from './bundleExporter';
 import { registerShareIpc } from './shareIpc';
+import { registerMcpIpc } from './mcpIpc';
 
 interface StoredConfig {
   kohadaAssetPath?: string;
@@ -32,12 +34,14 @@ interface StoredRecord {
 }
 
 const atlasPathMap = new Map<string, string>(); // guid -> absolute pngPath
+let loadedAssetPath: string | null = null; // the venue asset the window shows
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'kohada-atlas', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'kohada-atlas', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-function registerAtlases<T extends { atlases?: Record<string, string> } | null>(parsed: T): T {
+function registerAtlases<T extends { sourcePath?: string; atlases?: Record<string, string> } | null>(parsed: T): T {
+  if (parsed?.sourcePath) loadedAssetPath = parsed.sourcePath;
   if (parsed && parsed.atlases) {
     for (const [guid, pngPath] of Object.entries(parsed.atlases)) {
       atlasPathMap.set(guid, pngPath);
@@ -142,14 +146,16 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  protocol.handle('kohada-atlas', (request) => {
+  protocol.handle('kohada-atlas', async (request) => {
     const url = new URL(request.url);
     const guid = (url.hostname || url.pathname.replace(/^\/+/, '')).replace(/\.png$/i, '');
     const pngPath = atlasPathMap.get(guid);
     if (!pngPath || !fs.existsSync(pngPath)) {
       return new Response('Atlas not found', { status: 404 });
     }
-    return net.fetch(pathToFileURL(pngPath).toString());
+    const { body } = await net.fetch(pathToFileURL(pngPath).toString());
+    // The header lets the window read the pixels, which it needs to draw the agent's cue sheet.
+    return new Response(body, { headers: { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*' } });
   });
   createWindow();
   app.on('activate', () => {
@@ -205,6 +211,14 @@ registerShareIpc({
   appVersion: app.getVersion(),
   senderIdPath: path.join(SHOWS_DIR, '.share-id'),
 });
+
+// Agent connection (MCP server): off until the owner turns it on. See electron/mcpServer.ts.
+const mcpIpc = registerMcpIpc({
+  getWindow: () => mainWindow,
+  dir: path.isAbsolute(process.env.KOHADA_DATA_DIR || '') ? DATA_ROOT : app.getPath('userData'),
+});
+// Not before-quit: the unsaved-changes prompt can still cancel the quit after that.
+app.on('will-quit', () => mcpIpc.shutdown());
 
 // Local version history (autosave drafts + named checkpoints), keyed by show id.
 const showHistory = createHistory(path.join(SHOWS_DIR, '.history'));
@@ -340,7 +354,17 @@ ipcMain.handle('audio:exists', async (_evt, filePath: string) => {
   return !!(filePath && fs.existsSync(filePath));
 });
 
-ipcMain.handle('audio:readFile', async (_evt, filePath: string) => {
+// Modified time + size: how the renderer's track cache notices an edited or replaced file.
+ipcMain.handle('audio:stat', async (_evt, filePath: string) => {
+  try {
+    const stats = await fs.promises.stat(filePath);
+    return stats.isFile() ? { mtimeMs: stats.mtimeMs, size: stats.size } : null;
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('audio:readFile',async (_evt, filePath: string) => {
   if (!filePath || !fs.existsSync(filePath)) {
     throw new Error(`Audio file not found: ${filePath}`);
   }
@@ -430,6 +454,11 @@ ipcMain.handle('kohada:loadDefault', async () => {
   }
   return null;
 });
+
+// What the looks light, for the agent's view_cues. Only ever reads the asset that is loaded.
+ipcMain.handle('kohada:cueSteps', (_evt, cueIds: unknown) =>
+  loadedAssetPath && Array.isArray(cueIds) ? readCueSteps(loadedAssetPath, cueIds.slice(0, 400).map(String), [...atlasPathMap.values()]) : {}
+);
 
 ipcMain.handle('kohada:reload', async (_evt, overrides: ReloadOverrides = {}) => {
   const cfg = readConfigSafe();

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
-const { parseKohadaShowAsset } = require(path.join(APP_ROOT, 'electron', 'kohadaParser.cjs'));
+const { parseKohadaShowAsset } = require('./load_parser.cjs');
 const CONFIG_PATH = path.join(APP_ROOT, 'config.json');
 const DEFAULT_ASSET =
   'D:\\VRChat Projects\\Unity\\2027 Home\\Assets\\KHDakaKohada\\KohadaLX\\Core\\Presets\\KohadaLX_PresetShow.asset';

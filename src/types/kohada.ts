@@ -135,6 +135,14 @@ export type TimelineEventType =
   | 'sync'
   | 'marker';
 
+/** A place where the editor divides the value an event holds. Never sent. See lib/spanCuts.ts. */
+export interface SpanCut {
+  id: string;
+  time: number;
+  /** Track of the part after the cut, when it is not the event's own. */
+  lane?: string;
+}
+
 export interface TimelineEvent {
   id: string;
   type: TimelineEventType;
@@ -163,6 +171,12 @@ export interface TimelineEvent {
   bpm?: number;
   taps?: number;
   note?: string;
+  cuts?: SpanCut[];
+  /** The value was set on a part of a cut: setting it back joins the parts. */
+  fromCut?: boolean;
+  /** Only inside the editor: an opened cut, and the event it divides. */
+  cut?: boolean;
+  cutOf?: string;
   [key: string]: unknown;
 }
 
@@ -342,6 +356,7 @@ export interface KohadaAPI {
   openShowPlanDialog: () => Promise<TextFileDialogResult | null>;
   audioExists: (filePath: string) => Promise<boolean>;
   readAudioFile: (filePath: string) => Promise<ArrayBuffer>;
+  statAudioFile: (filePath: string) => Promise<{ mtimeMs: number; size: number } | null>;
   openKohadaAssetDialog: () => Promise<KohadaShowAsset | null>;
   openKohadaAtlasDialog: () => Promise<{ filePath: string } | null>;
   loadDefaultKohadaShow: () => Promise<KohadaShowAsset | null>;
@@ -397,6 +412,21 @@ export interface KohadaAPI {
   listVersions?: () => Promise<ShowVersionRow[]>;
   readVersion?: (key: string) => Promise<{ name: string; time: number; show: ShowData }>;
   saveVersion?: (show: ShowData, name?: string) => Promise<string>;
+  // Agent connection (MCP server)
+  getMcpStatus?: () => Promise<McpStatus>;
+  setMcpEnabled?: (enabled: boolean) => Promise<McpStatus>;
+  setMcpPort?: (port: number) => Promise<McpStatus>;
+  newMcpToken?: () => Promise<McpStatus>;
+  /** Puts the connection command or JSON, with the token, on the clipboard. */
+  copyMcpConnection?: (kind: 'command' | 'json') => Promise<boolean>;
+  onMcpStatus?: (callback: (status: McpStatus) => void) => () => void;
+  /** Starts answering agent calls. Returns how to stop. */
+  answerAgent?: (onRequest: (request: AgentRequest) => void, onCancel: (id: number) => void) => () => void;
+  /** Whether the agent still waits for this call. */
+  isAgentCallWaiting?: (id: number) => Promise<boolean>;
+  sendAgentReply?: (reply: AgentReply) => void;
+  /** What each step of these looks lights, by cue id. */
+  readCueSteps?: (cueIds: string[]) => Promise<Record<string, CueStep[]>>;
   // Show bundle (.kshowbundle) export
   getKohadaExportData?: (assetPathOverride?: string) => Promise<KohadaExportDataResult>;
   beginShowBundleExport?: (request: {
@@ -441,6 +471,11 @@ export interface KohadaAPI {
     songId?: string
   ) => Promise<{ status: 'ok' | 'canceled' | 'error'; message?: string; found: FoundAudio[] }>;
 }
+
+// ---- Agent connection (MCP server) ----
+
+export type { AgentImage, AgentLogEntry, AgentRequest, AgentReply, CueStep, McpStatus } from '../../electron/mcpTypes';
+import type { AgentReply, AgentRequest, CueStep, McpStatus } from '../../electron/mcpTypes';
 
 // ---- Sharing (.kproject / .ksong) ----
 

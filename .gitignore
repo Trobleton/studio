@@ -3,6 +3,7 @@ node_modules/
 dist/
 dist-electron/
 release/
+target/
 
 # Local user config, saved shows, and personal section maps
 config.json

@@ -39,6 +39,7 @@ import {
   Eye,
   EyeOff,
   Wrench,
+  ListChecks,
   ListMusic,
 } from 'lucide-react';
 import { SECTION_TYPES, getSectionColor, getSectionTypeMeta, enrichSectionMetadata } from '../lib/audioAnalyzer';
@@ -47,9 +48,40 @@ import { parseShowPlan } from '../lib/showPlanImporter';
 import { METAL_THEMES, INTENSITY_PRESETS, generateMetalShowPlan } from '../lib/metalShowPlanner';
 import { expandMetalMacro } from '../lib/metalMacros';
 import { validateShow, applyPreflightFix } from '../lib/showValidator';
-import { computeLaneLayout, isInstantTriggerEvent } from '../lib/timelineLayout';
+import { bandPropOf, buildBandRows, computeLaneLayout, homeLaneOf, isInstantTriggerEvent } from '../lib/timelineLayout';
+import { gridBackground, gridLines, shiftBeats, snapToGrid, tempoAt, tempoStretches } from '../lib/tempoMap';
+import type { BandProp, BandSegment, LaneLayoutItem } from '../lib/timelineLayout';
+import {
+  MIN_COLOR_SEC,
+  buildStateSpans,
+  colorEventAt,
+  colorSpans,
+  deleteEvents,
+  duplicateOffset,
+  moveEvents,
+  pasteEvents,
+  placeColor,
+  recolorEvent,
+  resizeColorSpan,
+  settleEdit,
+} from '../lib/stateSpans';
+import type { CopiedEvent } from '../lib/stateSpans';
+import {
+  canCut,
+  copyWithoutCuts,
+  cutMarks,
+  cutSpan,
+  deleteToggleParts,
+  foldCuts,
+  isTogglePart,
+  openCuts,
+  removeCut,
+  setAccentPart,
+} from '../lib/spanCuts';
 import { midiEngine, ROW_META, COLOR_CHIPS, FADE_PRESETS, SPEED_PRESETS, ACCENTS } from '../lib/kohadaMidi';
 import CueDiagram from './CueDiagram';
+import StateStrip from './StateStrip';
+import { BandBackdrop, BandItem, swapZonePx, type BandActions } from './StateBands';
 import CueSheetModal from './CueSheetModal';
 import PreflightModal from './PreflightModal';
 import ResizeHandle, { usePersistedSize } from './ResizeHandle';
@@ -86,6 +118,32 @@ function formatTime(sec: number): string {
   const s = Math.floor(sec % 60);
   const tenth = Math.floor((sec % 1) * 10);
   return `${m}:${String(s).padStart(2, '0')}.${tenth}`;
+}
+
+/** Number field that applies on Enter or when it loses focus, so a half-typed time or tempo changes nothing. */
+function NumberField({ value, label, onCommit }: { value: number; label: string; onCommit: (sec: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const next = Number(draft);
+    if (draft !== null && draft.trim() !== '' && Number.isFinite(next) && next !== value) onCommit(next);
+    setDraft(null);
+  };
+  return (
+    <input
+      type="number"
+      step="0.05"
+      className="input"
+      style={{ height: 24, fontSize: 11.5 }}
+      aria-label={label}
+      value={draft ?? String(value)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') setDraft(null);
+      }}
+    />
+  );
 }
 
 export interface TimelineEditorProps {
@@ -169,7 +227,7 @@ export interface TimelineEditorProps {
 }
 
 export default function TimelineEditor({
-  show,
+  show: storedShow,
   uiMode = 'simple',
   onChangeUiMode,
   recentShows = [],
@@ -199,7 +257,7 @@ export default function TimelineEditor({
   onImportAudio,
   onImportShowPlan,
   onApplyShowPlan,
-  onUpdateShow,
+  onUpdateShow: saveShow,
   onRecordUndoSnapshot,
   canUndo = false,
   canRedo = false,
@@ -210,6 +268,27 @@ export default function TimelineEditor({
   onSelectEvent,
   onToast,
 }: TimelineEditorProps) {
+  // In here every part of a blade cut is an event of its own. Saving folds them back (spanCuts.ts).
+  const show = useMemo(() => {
+    const events = openCuts(storedShow.events || [], storedShow.duration || 10);
+    return events === storedShow.events ? storedShow : { ...storedShow, events };
+  }, [storedShow]);
+  // Every edit is settled first, so it cannot turn a toggle later in the song around. A drag passes
+  // the events it started `from`, because each of its frames is worked out from those.
+  const onUpdateShow = useCallback(
+    (
+      next: Parameters<TimelineEditorProps['onUpdateShow']>[0],
+      { from, ...opts }: { recordHistory?: boolean; from?: TimelineEvent[] } = {}
+    ) => {
+      if (!next.events) return saveShow(next, opts);
+      const safe = next.events === show.events ? next.events : settleEdit(from ?? (show.events || []), next.events);
+      const { events, joined } = foldCuts(safe, show.events || []);
+      saveShow(events === next.events ? next : { ...next, events }, opts);
+      const into = selectedEventId && joined.get(selectedEventId);
+      if (into) onSelectEvent(into);
+    },
+    [saveShow, show, selectedEventId, onSelectEvent]
+  );
   const [pxPerSec, setPxPerSec] = useState(28);
   const [snapMode, setSnapMode] = useState('beat'); // free | half | beat | bar | transient
   const [showTransientMarkers, setShowTransientMarkers] = useState(true);
@@ -260,11 +339,13 @@ export default function TimelineEditor({
   const [rippleSections, setRippleSections] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const [clipboardEvents, setClipboardEvents] = useState<TimelineEvent[]>([]);
+  const [clipboardEvents, setClipboardEvents] = useState<CopiedEvent[]>([]);
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [editingTrackName, setEditingTrackName] = useState('');
   const [dragIndicator, setDragIndicator] = useState<{ x: number; label: string } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
+  const [bladeOn, setBladeOn] = useState(false);
+  const bladeLineRef = useRef<HTMLDivElement | null>(null);
   const tapTimesRef = useRef<number[]>([]);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const playheadLineRef = useRef<HTMLDivElement | null>(null);
@@ -288,16 +369,50 @@ export default function TimelineEditor({
   const [waveformHeight, setWaveformHeight, resetWaveformHeight] = usePersistedSize('tl_wave_h', 96, 58, 220);
   const [trackHeights, setTrackHeights] = useState<Record<string, number>>({});
 
+  // What holds from when to when. The strip and the lanes both draw from this.
+  const stateDuration = show.duration || 10;
+  const stateSpans = useMemo(
+    () => buildStateSpans(show.events, { duration: stateDuration, songBpm: show.bpm }),
+    [show.events, stateDuration, show.bpm]
+  );
+  const bandRows = useMemo(() => buildBandRows(stateSpans), [stateSpans]);
+
   const preflightReport = useMemo(
-    () => validateShow(show, kohadaShow),
-    [show, kohadaShow]
+    () => validateShow(storedShow, kohadaShow),
+    [storedShow, kohadaShow]
   );
 
   // Swap an existing timeline event in-place (preserving its time, id & lane)
   const swapEventInPlace = useCallback(
     (targetEvent: TimelineEvent | null | undefined, replacement: Partial<TimelineEvent> | null | undefined) => {
       if (!targetEvent || !replacement) return;
-      onRecordUndoSnapshot?.(showRef.current);
+      if (targetEvent.type === 'color' && replacement.type === 'color') {
+        // A color is a span: swapping it, or filling the gap a Color OFF left, must not toggle a neighbour.
+        const current = showRef.current.events || [];
+        const next = recolorEvent(current, stateDuration, targetEvent.id, replacement.colorIndex ?? 11);
+        onUpdateShow({ ...showRef.current, events: next });
+        if (!next.some((ev) => ev.id === targetEvent.id)) {
+          onSelectEvent(colorEventAt(next, stateDuration, targetEvent.time));
+        }
+        onToast?.(`Swapped "${targetEvent.label}" → "${replacement.label}"`);
+        return;
+      }
+      const isPart = isTogglePart(showRef.current.events || [], targetEvent.id);
+      if (
+        targetEvent.type === 'accent' && replacement.type === 'accent' &&
+        (isPart || (replacement.accentIndex !== 2 && bandRows.bySource.get(targetEvent.id)?.on))
+      ) {
+        if (replacement.accentIndex === 2) {
+          onToast?.('STROBE cannot replace one part of a cut. Rejoin it or delete the part first');
+          return;
+        }
+        onUpdateShow({
+          ...showRef.current,
+          events: setAccentPart(showRef.current.events || [], targetEvent.id, replacement.accentIndex ?? 0),
+        });
+        onToast?.(`Swapped "${targetEvent.label}" → "${replacement.label}"`);
+        return;
+      }
       const keepDuration =
         (replacement.type === 'hit' || (replacement.type === 'accent' && replacement.accentIndex === 2)) &&
         Number.isFinite(targetEvent.duration)
@@ -314,6 +429,7 @@ export default function TimelineEditor({
         ...(replacement.type === 'cue' && typeof targetEvent.fadeOverride === 'number' && Number.isInteger(targetEvent.fadeOverride)
           ? { fadeOverride: targetEvent.fadeOverride }
           : {}),
+        ...(replacement.type === targetEvent.type ? cutMarks(targetEvent) : {}),
       };
       onUpdateShow({
         ...showRef.current,
@@ -321,7 +437,7 @@ export default function TimelineEditor({
       });
       onToast?.(`Swapped "${targetEvent.label}" → "${updated.label}"`);
     },
-    [onRecordUndoSnapshot, onUpdateShow, onToast]
+    [onUpdateShow, onSelectEvent, onToast, stateDuration, bandRows]
   );
 
   // All available cues & HITs for quick swap picker in the docked inspector
@@ -380,48 +496,40 @@ export default function TimelineEditor({
   const laneLayouts = useMemo(() => {
     const tList: TrackDef[] =
       show.tracks && show.tracks.length > 0 ? (show.tracks as TrackDef[]) : DEFAULT_TRACKS;
-    const validIds = new Set(tList.map((t) => t.id));
+    const laneIds = tList.map((t) => t.id);
+    const validIds = new Set(laneIds);
+    const events = show.events || [];
+    const laneOf = (ev: TimelineEvent) => (ev.lane && validIds.has(ev.lane) ? ev.lane : laneIds[0]);
+    const homes = new Map<BandProp, string>();
+    for (const prop of bandRows.segments.keys()) homes.set(prop, homeLaneOf(prop, events, laneIds, laneOf));
     const map = new Map<string, ReturnType<typeof computeLaneLayout>>();
     for (const lane of tList) {
-      const laneEvents = (show.events || []).filter((ev) => {
-        const assigned = ev.lane && validIds.has(ev.lane) ? ev.lane : tList[0].id;
-        return assigned === lane.id;
-      });
       map.set(
         lane.id,
-        computeLaneLayout(lane.id, laneEvents, {
+        computeLaneLayout(lane.id, events.filter((ev) => laneOf(ev) === lane.id), {
           pxPerSec,
           cueTransitions,
           baseTrackHeight: trackHeights[lane.id] ?? 68,
           songDuration: show.duration || 0,
+          bands: bandRows,
+          homeProps: new Set([...homes].filter(([, id]) => id === lane.id).map(([prop]) => prop)),
+          laneOf,
         })
       );
     }
     return map;
-  }, [show.tracks, show.events, show.duration, pxPerSec, cueTransitions, trackHeights]);
+  }, [show.tracks, show.events, show.duration, pxPerSec, cueTransitions, trackHeights, bandRows]);
 
   const laneLayoutsRef = useRef(laneLayouts);
   useEffect(() => {
     laneLayoutsRef.current = laneLayouts;
   }, [laneLayouts]);
 
+  // The tempo in effect along the song. The grid, snapping and "one beat" all go by this.
+  const tempo = useMemo(() => tempoStretches(show.events, show.bpm), [show.events, show.bpm]);
+
   // DAW Beat & Bar Grid CSS background for track lanes
-  const dawGridStyle = useMemo(() => {
-    if (!show.bpm || show.bpm <= 0) return {};
-    const beatPx = (60 / show.bpm) * pxPerSec;
-    const barPx = beatPx * 4;
-    if (barPx < 8) return {};
-    const showBeats = beatPx >= 14;
-    const layers = [
-      `repeating-linear-gradient(to right, rgba(148,163,184,0.16) 0px, rgba(148,163,184,0.16) 1px, transparent 1px, transparent ${barPx}px)`,
-    ];
-    if (showBeats) {
-      layers.push(
-        `repeating-linear-gradient(to right, rgba(148,163,184,0.06) 0px, rgba(148,163,184,0.06) 1px, transparent 1px, transparent ${beatPx}px)`
-      );
-    }
-    return { backgroundImage: layers.join(', ') };
-  }, [show.bpm, pxPerSec]);
+  const dawGridStyle = useMemo(() => gridBackground(tempo, pxPerSec), [tempo, pxPerSec]);
 
   const getTrackHeight = useCallback(
     (trackId: string) => trackHeights[trackId] ?? 68,
@@ -465,11 +573,33 @@ export default function TimelineEditor({
     [show.tracks]
   );
 
+  // A RELEASE ALL that changed something draws a line from the Color Override lane to its flag.
+  const releaseLines = useMemo(() => {
+    const lines = new Map<string, Array<{ id: string; time: number; height: number }>>();
+    const colorsIdx = tracks.findIndex((t) => t.id === 'colors');
+    tracks.forEach((flagLane, flagIdx) => {
+      const layout = laneLayouts.get(flagLane.id);
+      for (const item of layout?.items || []) {
+        if (item.shape !== 'flag' || !bandRows.effectiveReleases.has(item.ev.id)) continue;
+        // A flag above the color lane has nothing to run down from.
+        const from = colorsIdx >= 0 && colorsIdx < flagIdx ? colorsIdx : flagIdx;
+        for (let i = from; i <= flagIdx; i++) {
+          const height = i === flagIdx ? item.top + 4 : laneLayouts.get(tracks[i].id)?.totalHeight ?? 0;
+          const list = lines.get(tracks[i].id) ?? [];
+          list.push({ id: item.ev.id, time: item.ev.time, height });
+          lines.set(tracks[i].id, list);
+        }
+      }
+    });
+    return lines;
+  }, [tracks, laneLayouts, bandRows]);
+
   const duration = Math.max(show.duration || 0, 10);
   const totalWidth = Math.max(900, Math.ceil(duration * pxPerSec) + 80);
 
   const snapTime = useCallback(
-    (t: number, allowPlayheadMagnet = true): number => {
+    // A drag passes a `grid` without the BPM events it is moving, so they do not snap to their own.
+    (t: number, allowPlayheadMagnet = true, grid = tempo): number => {
       const clamped = Math.max(0, Math.min(duration, t));
       // Magnetic snap to timeline cursor (playhead) when within ~10px
       if (allowPlayheadMagnet && Math.abs(clamped - currentTimeRef.current) * pxPerSec <= 10) {
@@ -497,13 +627,11 @@ export default function TimelineEditor({
         if (closest !== null) return Number(closest.toFixed(3));
         if (snapMode === 'transient') return Number(clamped.toFixed(3));
       }
-      if (snapMode === 'free' || !show.bpm) return Number(clamped.toFixed(2));
-      const beatSec = 60 / show.bpm;
-      const unit =
-        snapMode === 'half' ? beatSec * 0.5 : snapMode === 'bar' ? beatSec * 4 : beatSec;
-      return Number((Math.round(clamped / unit) * unit).toFixed(3));
+      const line =
+        snapMode === 'free' ? null : snapToGrid(grid, clamped, snapMode === 'half' ? 0.5 : snapMode === 'bar' ? 4 : 1);
+      return Number(line === null ? clamped.toFixed(2) : line.toFixed(3));
     },
-    [duration, snapMode, show.bpm, pxPerSec, transients, showTransientMarkers]
+    [duration, snapMode, tempo, pxPerSec, transients, showTransientMarkers]
   );
 
   // Tap BPM helper for nailing metal tempos (half-time / double-time friendly)
@@ -618,18 +746,10 @@ export default function TimelineEditor({
     (deltaSec: number) => {
       const idSet = new Set(selectedEventIds.length ? selectedEventIds : selectedEventId ? [selectedEventId] : []);
       if (idSet.size === 0) return;
-      onUpdateShow({
-        ...showRef.current,
-        events: (showRef.current.events || [])
-          .map((ev) =>
-            idSet.has(ev.id)
-              ? { ...ev, time: Math.max(0, Math.min(duration, Number((ev.time + deltaSec).toFixed(3)))) }
-              : ev
-          )
-          .sort((a, b) => a.time - b.time),
-      });
+      const next = moveEvents(showRef.current.events || [], idSet, deltaSec, stateDuration);
+      onUpdateShow({ ...showRef.current, events: next.sort((a, b) => a.time - b.time) });
     },
-    [selectedEventIds, selectedEventId, duration, onUpdateShow]
+    [selectedEventIds, selectedEventId, stateDuration, onUpdateShow]
   );
 
   // Scroll the timeline viewport to follow the playhead whenever hotkeys or jumps move it
@@ -650,6 +770,14 @@ export default function TimelineEditor({
       scrollPlayheadIntoView(clamped);
     },
     [duration, onSeek, scrollPlayheadIntoView]
+  );
+
+  // One beat or bar along, at the tempo where the playhead is (Shortcuts: arrow keys)
+  const seekByBeats = useCallback(
+    (beats: number) => {
+      seekAndFollow(shiftBeats(tempo.length ? tempo : tempoStretches([], 128), currentTimeRef.current, beats));
+    },
+    [tempo, seekAndFollow]
   );
 
   // Jump playhead to previous or next section (Shortcuts: [ and ])
@@ -776,14 +904,14 @@ export default function TimelineEditor({
       .sort((a, b) => a.time - b.time);
     if (!picked.length) return;
     const baseTime = picked[0].time;
-    const bundle = picked.map((ev) => ({ ...ev, _relTime: Number((ev.time - baseTime).toFixed(3)) }));
+    const bundle = copyWithoutCuts(showRef.current.events || [], idSet, baseTime, stateDuration);
     setClipboardEvents(bundle);
     onToast?.(
       bundle.length === 1
         ? `Copied "${bundle[0].label}" (Ctrl+V to paste at playhead)`
         : `Copied ${bundle.length} events (Ctrl+V to paste group at playhead)`
     );
-  }, [selectedEventIds, selectedEventId, onToast]);
+  }, [selectedEventIds, selectedEventId, onToast, stateDuration]);
 
   const copySectionEvents = useCallback(
     (sec: SongSection | null | undefined) => {
@@ -795,55 +923,44 @@ export default function TimelineEditor({
         onToast?.(`No events inside "${sec.name}" to copy.`);
         return;
       }
-      const bundle = picked.map((ev) => ({
-        ...ev,
-        _relTime: Number((ev.time - sec.start).toFixed(3)),
-      }));
+      const ids = new Set(picked.map((ev) => ev.id));
+      const bundle = copyWithoutCuts(showRef.current.events || [], ids, sec.start, stateDuration);
       setClipboardEvents(bundle);
       onToast?.(`Copied ${bundle.length} events from "${sec.name}" — seek to another section & press Ctrl+V!`);
     },
-    [onToast]
+    [onToast, stateDuration]
   );
 
   const pasteClipboardEvent = useCallback(() => {
     if (!clipboardEvents.length) return;
     const anchorTime = Number(currentTimeRef.current.toFixed(3));
-    const now = Date.now();
-    const pasted = clipboardEvents.map((ev, i) => {
-      const { _relTime, ...clean } = ev;
-      return {
-        ...clean,
-        id: `evt_${now}_${i}_${Math.random().toString(36).slice(2, 5)}`,
-        time: Math.max(0, Math.min(duration, Number((anchorTime + (Number(_relTime) || 0)).toFixed(3)))),
-      };
-    });
-    onUpdateShow({
-      ...showRef.current,
-      events: [...(showRef.current.events || []), ...pasted].sort((a, b) => a.time - b.time),
-    });
-    const newIds = pasted.map((p) => p.id);
-    setSelectedEventIds(newIds);
-    onSelectEvent(newIds[0] || null);
+    const { events, ids, skipped } = pasteEvents(showRef.current.events || [], clipboardEvents, anchorTime, stateDuration);
+    if (skipped === clipboardEvents.length) {
+      onToast?.('There is no room to paste here: it would start after the song ends');
+      return;
+    }
+    onUpdateShow({ ...showRef.current, events });
+    setSelectedEventIds(ids);
+    onSelectEvent(ids[0] || null);
     onToast?.(
-      pasted.length === 1
-        ? `Pasted "${pasted[0].label}" at ${formatTime(anchorTime)}`
-        : `Pasted ${pasted.length} events at ${formatTime(anchorTime)}`
+      clipboardEvents.length === 1
+        ? `Pasted "${clipboardEvents[0].label}" at ${formatTime(anchorTime)}`
+        : `Pasted ${clipboardEvents.length - skipped} events at ${formatTime(anchorTime)}` +
+            (skipped ? `. ${skipped} left out: past the end of the song` : '')
     );
-  }, [clipboardEvents, duration, onUpdateShow, onSelectEvent, onToast]);
+  }, [clipboardEvents, stateDuration, onUpdateShow, onSelectEvent, onToast]);
 
   const deleteSelectedEvents = useCallback(() => {
     const idSet = new Set(selectedEventIds.length ? selectedEventIds : selectedEventId ? [selectedEventId] : []);
     if (idSet.size === 0) return;
-    onUpdateShow({
-      ...showRef.current,
-      events: (showRef.current.events || []).filter((ev) => !idSet.has(ev.id)),
-    });
+    const { events, rest } = deleteToggleParts(showRef.current.events || [], idSet);
+    onUpdateShow({ ...showRef.current, events: deleteEvents(events, rest, stateDuration) });
     setSelectedEventIds([]);
     onSelectEvent(null);
     onToast?.(
       idSet.size === 1 ? 'Deleted 1 item (Ctrl+Z to undo)' : `Deleted ${idSet.size} items (Ctrl+Z to undo)`
     );
-  }, [selectedEventIds, selectedEventId, onUpdateShow, onSelectEvent, onToast]);
+  }, [selectedEventIds, selectedEventId, stateDuration, onUpdateShow, onSelectEvent, onToast]);
 
   const selectAllEvents = useCallback(() => {
     const allIds = (showRef.current.events || []).map((ev) => ev.id);
@@ -875,34 +992,70 @@ export default function TimelineEditor({
       .filter((x) => idSet.has(x.id))
       .sort((a, b) => a.time - b.time);
     if (!picked.length) return;
-    const now = Date.now();
-    const beatOffset = showRef.current.bpm ? 60 / showRef.current.bpm : 1;
-    const dups = picked.map((ev, i) => ({
-      ...ev,
-      id: `evt_${now}_${i}_${Math.random().toString(36).slice(2, 5)}`,
-      time: Math.min(duration, Number((ev.time + beatOffset).toFixed(3))),
-    }));
-    onUpdateShow({
-      ...showRef.current,
-      events: [...(showRef.current.events || []), ...dups].sort((a, b) => a.time - b.time),
-    });
-    const dupIds = dups.map((d) => d.id);
-    setSelectedEventIds(dupIds);
-    onSelectEvent(dupIds[0] || null);
-    onToast?.(dups.length === 1 ? `Duplicated "${dups[0].label}"` : `Duplicated ${dups.length} items`);
-  }, [selectedEventIds, selectedEventId, duration, onUpdateShow, onSelectEvent, onToast]);
+    const events = showRef.current.events || [];
+    const beatSec = 60 / (tempoAt(tempo, picked[0].time)?.bpm ?? 60);
+    const offset = duplicateOffset(events, idSet, stateDuration, beatSec);
+    const baseTime = picked[0].time;
+    const copies = copyWithoutCuts(events, idSet, baseTime, stateDuration);
+    const result = pasteEvents(events, copies, baseTime + offset, stateDuration);
+    if (result.skipped === copies.length) {
+      onToast?.('There is no room for a copy before the song ends');
+      return;
+    }
+    onUpdateShow({ ...showRef.current, events: result.events });
+    setSelectedEventIds(result.ids);
+    onSelectEvent(result.ids[0] || null);
+    onToast?.(copies.length === 1 ? `Duplicated "${copies[0].label}"` : `Duplicated ${copies.length - result.skipped} items`);
+  }, [selectedEventIds, selectedEventId, stateDuration, onUpdateShow, onSelectEvent, onToast]);
 
   const snapSelectedToPlayhead = useCallback(() => {
     if (!selectedEventId) return;
     const targetTime = Number(currentTimeRef.current.toFixed(3));
-    onUpdateShow({
-      ...showRef.current,
-      events: (showRef.current.events || [])
-        .map((ev) => (ev.id === selectedEventId ? { ...ev, time: targetTime } : ev))
-        .sort((a, b) => a.time - b.time),
-    });
+    const events = showRef.current.events || [];
+    const target = events.find((ev) => ev.id === selectedEventId);
+    if (!target) return;
+    const next = moveEvents(events, new Set([target.id]), targetTime - target.time, stateDuration);
+    onUpdateShow({ ...showRef.current, events: next.sort((a, b) => a.time - b.time) });
     onToast?.(`Snapped event to playhead (${formatTime(targetTime)})`);
-  }, [selectedEventId, onUpdateShow, onToast]);
+  }, [selectedEventId, stateDuration, onUpdateShow, onToast]);
+
+  // Cut the selected held values where the playhead is (Shortcut: Shift+C)
+  const splitSelectedAtPlayhead = useCallback(() => {
+    const ids = selectedEventIds.length ? selectedEventIds : selectedEventId ? [selectedEventId] : [];
+    if (!ids.length) {
+      onToast?.('Select a color, speed, BPM, master, mute or BLACKOUT / WHITE first, then split it');
+      return;
+    }
+    const at = currentTimeRef.current;
+    let events = showRef.current.events || [];
+    const cutIds: string[] = [];
+    let problem = '';
+    for (const id of ids) {
+      const ev = events.find((item) => item.id === id);
+      if (!ev) continue;
+      const seg = bandRows.bySource.get(id);
+      if (!bandPropOf(ev)) problem = `${ev.type === 'cue' ? 'Looks' : `"${ev.label}"`} cannot be cut, only held values can`;
+      else if (!seg?.on) problem = 'Nothing is held there, so there is nothing to cut';
+      else if (at <= seg.start || at >= seg.end) problem = `The playhead is not inside "${ev.label}"`;
+      else {
+        const result = cutSpan(events, ev, seg, at);
+        if (result) {
+          events = result.events;
+          cutIds.push(result.id);
+        } else problem = 'Too close to the edge to cut here';
+      }
+    }
+    if (!cutIds.length) {
+      onToast?.(problem);
+      return;
+    }
+    onUpdateShow({ ...showRef.current, events });
+    setSelectedEventIds(cutIds);
+    onSelectEvent(cutIds[0]);
+    onToast?.(cutIds.length === 1 ? `Split at ${formatTime(at)}` : `Split ${cutIds.length} items at ${formatTime(at)}`);
+  }, [selectedEventIds, selectedEventId, bandRows, onUpdateShow, onSelectEvent, onToast]);
+
+  const toggleBlade = useCallback(() => setBladeOn((on) => !on), []);
 
   // Draw virtualized waveform + beat grid + section tints for ONLY the visible viewport slice.
   // Prevents Chromium canvas max-width blanking at high zoom (up to 300px/s) and makes zooming 10x faster.
@@ -949,13 +1102,9 @@ export default function TimelineEditor({
     }
 
     // Beat / Bar grid visible in viewport
-    if ((show.bpm || 0) > 0) {
-      const beatSec = 60 / (show.bpm || 128);
-      const startBeat = Math.max(0, Math.floor(scrollLeft / (beatSec * pxPerSec)));
-      const endBeat = Math.min(Math.ceil(duration / beatSec), Math.ceil(viewEnd / (beatSec * pxPerSec)));
-      for (let b = startBeat; b <= endBeat; b++) {
-        const x = b * beatSec * pxPerSec - scrollLeft;
-        const isBar = b % 4 === 0;
+    if (tempo.length) {
+      for (const { time, bar: isBar } of gridLines(tempo, scrollLeft / pxPerSec, Math.min(duration, viewEnd / pxPerSec))) {
+        const x = time * pxPerSec - scrollLeft;
         if (!isBar && pxPerSec < 16) continue;
         ctx.strokeStyle = isBar ? 'rgba(148, 163, 184, 0.18)' : 'rgba(148, 163, 184, 0.06)';
         ctx.lineWidth = 1;
@@ -1062,7 +1211,7 @@ export default function TimelineEditor({
     pxPerSec,
     duration,
     show.duration,
-    show.bpm,
+    tempo,
     show.sections,
     show.markers,
     waveformHeight,
@@ -1185,7 +1334,7 @@ export default function TimelineEditor({
     window.addEventListener('mouseup', onUp);
   }, []);
 
-  // Keyboard shortcuts: Undo/Redo, Copy/Paste, Delete, Space, S, E, M, B, L, X, [, ], Escape
+  // Keyboard shortcuts: Undo/Redo, Copy/Paste, Delete, Space, C, S, E, M, B, L, X, [, ], Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Alt') {
@@ -1224,6 +1373,10 @@ export default function TimelineEditor({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && hasSelection) {
         e.preventDefault();
         duplicateSelectedEvents();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        if (e.shiftKey) splitSelectedAtPlayhead();
+        else if (!e.repeat) toggleBlade();
       } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 's' && selectedEventId) {
         e.preventDefault();
         snapSelectedToPlayhead();
@@ -1260,6 +1413,8 @@ export default function TimelineEditor({
       } else if (e.key === 'Home') {
         e.preventDefault();
         seekAndFollow(0);
+      } else if (e.key === 'Escape' && bladeOn) {
+        setBladeOn(false);
       } else if (e.key === 'Escape') {
         setSelectedEventIds([]);
         onSelectEvent(null);
@@ -1269,16 +1424,14 @@ export default function TimelineEditor({
         if (hasSelection) {
           nudgeSelectedEvent(e.shiftKey ? -0.1 : -0.025);
         } else {
-          const beatSec = 60 / (showRef.current.bpm || 128);
-          seekAndFollow(currentTimeRef.current - (e.shiftKey ? beatSec * 4 : beatSec));
+          seekByBeats(e.shiftKey ? -4 : -1);
         }
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         if (hasSelection) {
           nudgeSelectedEvent(e.shiftKey ? 0.1 : 0.025);
         } else {
-          const beatSec = 60 / (showRef.current.bpm || 128);
-          seekAndFollow(currentTimeRef.current + (e.shiftKey ? beatSec * 4 : beatSec));
+          seekByBeats(e.shiftKey ? 4 : 1);
         }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (hasSelection) {
@@ -1307,12 +1460,16 @@ export default function TimelineEditor({
     pasteClipboardEvent,
     deleteSelectedEvents,
     snapSelectedToPlayhead,
+    splitSelectedAtPlayhead,
+    toggleBlade,
+    bladeOn,
     alignCueFinishToPlayhead,
     addTimingMarkerAtPlayhead,
     dropInstantBreakdownAt,
     toggleLoopActiveSection,
     jumpSection,
     seekAndFollow,
+    seekByBeats,
     nudgeSelectedEvent,
     applyZoom,
     handleFitZoom,
@@ -1369,6 +1526,20 @@ export default function TimelineEditor({
     [duration, onSeek]
   );
 
+  // Drop a color chip: it holds from `t` to the next change instead of adding a lone event
+  const dropColorAt = (payload: Partial<TimelineEvent>, t: number, laneId: string) => {
+    const chip = payload.colorIndex ?? 11;
+    const result = placeColor(show.events || [], stateDuration, chip, t, laneId);
+    if (result.already) {
+      onToast?.(chip === 11 ? 'The color is already released here' : `${payload.label} is already on here`);
+    } else {
+      onUpdateShow({ ...show, tracks, events: result.events });
+    }
+    setSelectedEventIds(result.selectId ? [result.selectId] : []);
+    onSelectEvent(result.selectId);
+    setSelectedSectionId(null);
+  };
+
   // Drag & Drop from Palette onto ANY Track Lane (supports single events & multi-track Metal Macros!)
   const handleLaneDrop = (e: React.DragEvent<HTMLDivElement>, laneId: string) => {
     e.preventDefault();
@@ -1383,7 +1554,7 @@ export default function TimelineEditor({
 
       if (payload.type === 'macro') {
         const expanded = expandMetalMacro(payload.macroId, t, {
-          bpm: show.bpm,
+          bpm: tempoAt(tempo, t)?.bpm ?? show.bpm,
           duration: show.duration,
           kohadaShow,
         });
@@ -1398,6 +1569,11 @@ export default function TimelineEditor({
         onSelectEvent(newIds[0]);
         setSelectedSectionId(null);
         onToast?.(`Stamped "${payload.label}" (${expanded.length} events) at ${formatTime(t)}`);
+        return;
+      }
+
+      if (payload.type === 'color') {
+        dropColorAt(payload, t, laneId);
         return;
       }
 
@@ -1432,7 +1608,7 @@ export default function TimelineEditor({
 
       if (payload.type === 'macro') {
         const expanded = expandMetalMacro(payload.macroId, t, {
-          bpm: show.bpm,
+          bpm: tempoAt(tempo, t)?.bpm ?? show.bpm,
           duration: show.duration,
           kohadaShow,
         });
@@ -1451,6 +1627,10 @@ export default function TimelineEditor({
       }
 
       const targetLane = tracks.some((tr) => tr.id === payload.lane) ? payload.lane : tracks[0].id;
+      if (payload.type === 'color') {
+        dropColorAt(payload, t, targetLane);
+        return;
+      }
       const newEvt: TimelineEvent = {
         ...payload,
         id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1593,11 +1773,21 @@ export default function TimelineEditor({
     setSelectedSectionId(null);
 
     const startX = e.clientX;
+    const startY = e.clientY;
     const origTime = evt.time;
-    const origTimesById = new Map();
-    for (const item of showRef.current.events || []) {
-      if (activeIds.includes(item.id)) origTimesById.set(item.id, item.time);
-    }
+    // Each frame is worked out from the events as they were here, so passing over a color cannot eat it.
+    const origEvents = showRef.current.events || [];
+    const activeIdSet = new Set(activeIds);
+    const dragGrid = tempoStretches(origEvents.filter((ev) => !activeIdSet.has(ev.id)), show.bpm);
+    let lastEvents: TimelineEvent[] | null = null;
+    let lastTime = origTime;
+    let lastPlace = '';
+    // Snapping holds the item still for many mouse moves. Those need no redraw.
+    const alreadyAt = (place: string) => {
+      if (place === lastPlace) return true;
+      lastPlace = place;
+      return false;
+    };
 
     // Pre-cache lane vertical bounds once on mousedown (eliminates layout thrashing during drag)
     const cachedLaneBounds = tracks
@@ -1620,32 +1810,27 @@ export default function TimelineEditor({
       const me = latestEvent;
       if (!me) return;
       const dx = me.clientX - startX;
-      if (!snapshotRecorded && Math.abs(dx) > 2) {
+      if (!snapshotRecorded) {
+        // A click that wobbles is not a drag.
+        if (Math.abs(dx) <= 2 && Math.abs(me.clientY - startY) <= 4) return;
         onRecordUndoSnapshot?.(showRef.current);
         snapshotRecorded = true;
       }
       const rawTime = origTime + dx / pxPerSec;
       const snappedAnchor = me.altKey
         ? Math.max(0, Math.min(duration, Number(rawTime.toFixed(3))))
-        : snapTime(rawTime, true);
+        : snapTime(rawTime, true, dragGrid);
       const dt = snappedAnchor - origTime;
+      if (isGroupDrag && alreadyAt(`${snappedAnchor}`)) return;
 
-      setDragIndicator({ x: snappedAnchor * pxPerSec, label: formatTime(snappedAnchor) });
-
-      if (isGroupDrag) {
-        onUpdateShow(
-          {
-            ...showRef.current,
-            events: (showRef.current.events || []).map((item) => {
-              if (!origTimesById.has(item.id)) return item;
-              const nextT = Math.max(0, Math.min(duration, Number((origTimesById.get(item.id) + dt).toFixed(3))));
-              return { ...item, time: nextT };
-            }),
-          },
-          { recordHistory: false }
-        );
-        return;
-      }
+      const place = (lane?: string) => {
+        lastEvents = moveEvents(origEvents, activeIdSet, dt, stateDuration, lane);
+        // It may have stopped before the mouse did, at a RELEASE ALL for one.
+        lastTime = lastEvents.find((item) => item.id === evt.id)?.time ?? snappedAnchor;
+        setDragIndicator({ x: lastTime * pxPerSec, label: formatTime(lastTime) });
+        onUpdateShow({ ...showRef.current, events: lastEvents }, { recordHistory: false, from: origEvents });
+      };
+      if (isGroupDrag) return place();
 
       // Single event: also allow vertical drag across tracks using cached bounds
       let targetLane = evt.lane;
@@ -1656,15 +1841,9 @@ export default function TimelineEditor({
         }
       }
 
-      onUpdateShow(
-        {
-          ...showRef.current,
-          events: (showRef.current.events || []).map((item) =>
-            item.id === evt.id ? { ...item, time: snappedAnchor, lane: targetLane } : item
-          ),
-        },
-        { recordHistory: false }
-      );
+      if (alreadyAt(`${snappedAnchor}|${targetLane}`)) return;
+
+      place(targetLane === evt.lane ? undefined : targetLane);
     };
 
     const onMove = (me: MouseEvent) => {
@@ -1678,6 +1857,13 @@ export default function TimelineEditor({
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         applyMoveFrame();
+      }
+      // Dropped against the same color, the two become one: select what it became part of.
+      if (evt.type === 'color' && lastEvents && !lastEvents.some((item) => item.id === evt.id)) {
+        const joined = colorEventAt(lastEvents, stateDuration, Math.max(0, lastTime));
+        const present = new Set(lastEvents.map((item) => item.id));
+        setSelectedEventIds([...new Set([...(joined ? [joined] : []), ...activeIds.filter((id) => present.has(id))])]);
+        onSelectEvent(joined);
       }
       setDragIndicator(null);
       document.body.style.cursor = '';
@@ -1693,7 +1879,8 @@ export default function TimelineEditor({
   // Roll/trim the left or right edge of a continuous Main Cue (like a video editor cut boundary)
   const startResizeCueEdge = (e: React.MouseEvent, evt: TimelineEvent, side: 'left' | 'right') => {
     e.stopPropagation();
-    const cueList = (showRef.current.events || [])
+    const origEvents = showRef.current.events || [];
+    const cueList = origEvents
       .filter((item) => item.type === 'cue' && (item.lane === 'cues' || !item.lane))
       .sort((a, b) => a.time - b.time);
     const idx = cueList.findIndex((c) => c.id === evt.id);
@@ -1735,12 +1922,91 @@ export default function TimelineEditor({
       onUpdateShow(
         {
           ...showRef.current,
-          events: (showRef.current.events || []).map((item) =>
+          events: origEvents.map((item) =>
             item.id === targetId ? { ...item, time: nextTime } : item
           ),
         },
-        { recordHistory: false }
+        { recordHistory: false, from: origEvents }
       );
+    };
+
+    const onMove = (me: MouseEvent) => {
+      latestEvent = me;
+      if (rafId === null) rafId = requestAnimationFrame(applyFrame);
+    };
+
+    const onUp = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        applyFrame();
+      }
+      setDragIndicator(null);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Drag an edge of a state band. A color ends or starts there and what it leaves is released; the
+  // other settings have no gaps, so their right edge moves the next change, as on Main Cues.
+  const startResizeBand = (e: React.MouseEvent, segment: BandSegment, side: 'start' | 'end') => {
+    if (e.button !== 0 || !segment.source) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const { source, prop } = segment;
+    const isColor = prop === 'color';
+    const target = segment.endedBy;
+    if (!isColor && !target) return;
+    const origEvents = showRef.current.events || [];
+    const origTime = side === 'start' ? segment.start : segment.end;
+    const segments = bandRows.segments.get(prop) || [];
+    const following = segments.find((seg) => seg.source === target);
+    const maxT = (following?.end ?? stateDuration) - MIN_COLOR_SEC;
+    const movingId = side === 'start' ? source.id : target?.id;
+    const dragGrid = tempoStretches(origEvents.filter((ev) => ev.id !== movingId), show.bpm);
+    setSelectedEventIds([source.id]);
+    onSelectEvent(source.id);
+    setSelectedSectionId(null);
+
+    const startX = e.clientX;
+    let started = false;
+    let lastT = -1;
+    let rafId: number | null = null;
+    let latestEvent: MouseEvent | null = null;
+    document.body.style.cursor = 'ew-resize';
+    document.body.style.userSelect = 'none';
+
+    const applyFrame = () => {
+      rafId = null;
+      const me = latestEvent;
+      if (!me) return;
+      const dx = me.clientX - startX;
+      if (!started) {
+        if (Math.abs(dx) <= 2) return;
+        onRecordUndoSnapshot?.(showRef.current);
+        started = true;
+      }
+      const raw = origTime + dx / pxPerSec;
+      const t = me.altKey ? Math.max(0, Math.min(duration, raw)) : snapTime(raw, true, dragGrid);
+      if (t === lastT) return;
+      lastT = t;
+      let next: TimelineEvent[];
+      let at = t;
+      if (isColor) {
+        next = resizeColorSpan(origEvents, stateDuration, source.id, side, t);
+        const now = colorSpans(next, stateDuration).find((span) => span.startId === source.id);
+        if (now) at = side === 'start' ? now.start : now.end;
+      } else {
+        at = Number(Math.max(segment.start + MIN_COLOR_SEC, Math.min(maxT, t)).toFixed(3));
+        next = moveEvents(origEvents, new Set([(target as TimelineEvent).id]), at - origTime, stateDuration);
+        at = next.find((item) => item.id === target?.id)?.time ?? at;
+      }
+      setDragIndicator({ x: at * pxPerSec, label: formatTime(at) });
+      onUpdateShow({ ...showRef.current, events: next }, { recordHistory: false, from: origEvents });
     };
 
     const onMove = (me: MouseEvent) => {
@@ -1860,6 +2126,11 @@ export default function TimelineEditor({
     const minT = sections[idx].start + 0.5;
     const maxT = sections[idx + 1].end - 0.5;
     const origEvents = [...(showRef.current.events || [])];
+    // With ripple on, everything from the boundary on moves with it, BPM events included.
+    const dragGrid = tempoStretches(
+      rippleSections ? origEvents.filter((ev) => ev.time < origBoundary - 0.12) : origEvents,
+      show.bpm
+    );
     onRecordUndoSnapshot?.(showRef.current);
 
     document.body.style.cursor = 'ew-resize';
@@ -1867,7 +2138,7 @@ export default function TimelineEditor({
 
     const onMove = (me: MouseEvent) => {
       const dx = me.clientX - startX;
-      const nextT = Math.max(minT, Math.min(maxT, snapTime(origBoundary + dx / pxPerSec, true)));
+      const nextT = Math.max(minT, Math.min(maxT, snapTime(origBoundary + dx / pxPerSec, true, dragGrid)));
       const delta = nextT - origBoundary;
       const latest = showRef.current.sections || [];
       const updated = latest.map((s, i) => {
@@ -1884,7 +2155,10 @@ export default function TimelineEditor({
             )
             .sort((a, b) => a.time - b.time)
         : showRef.current.events;
-      onUpdateShow({ ...showRef.current, sections: updated, events: updatedEvents }, { recordHistory: false });
+      onUpdateShow(
+        { ...showRef.current, sections: updated, events: updatedEvents },
+        { recordHistory: false, from: rippleSections ? origEvents : undefined }
+      );
     };
 
     const onUp = () => {
@@ -2057,7 +2331,7 @@ export default function TimelineEditor({
   const preview = useMemo(() => {
     if (!showFoundationModal || !planSections?.length || !kohadaShow?.pages?.length) return null;
     return generateMetalShowPlan({
-      show: { ...show, sections: planSections, bpm: planBpm },
+      show: { ...storedShow, sections: planSections, bpm: planBpm },
       kohadaShow,
       themeId: plannerThemeId,
       intensity: plannerIntensity,
@@ -2067,13 +2341,41 @@ export default function TimelineEditor({
       music: plannerAnalysis?.music,
       transients: plannerAnalysis?.transients,
     });
-  }, [showFoundationModal, show, kohadaShow, plannerThemeId, plannerIntensity, plannerLayers, plannerReplace,
+  }, [showFoundationModal, storedShow, kohadaShow, plannerThemeId, plannerIntensity, plannerLayers, plannerReplace,
     plannerSeed, plannerAnalysis, planSections, planBpm]);
   const foundationPreview = preview?.summary;
 
   const selectedEvent = (show.events || []).find((e) => e.id === selectedEventId) || null;
   const rawSelectedSection = (show.sections || []).find((s) => s.id === selectedSectionId) || null;
   const selectedSection = rawSelectedSection ? enrichSectionMetadata(rawSelectedSection) : null;
+
+  const selectedColorSpan =
+    selectedEvent?.type === 'color'
+      ? colorSpans(show.events || [], stateDuration).find(
+          (span) => span.startId === selectedEvent.id || span.endId === selectedEvent.id
+        ) || null
+      : null;
+
+  const commitColorEdge = (startId: string, side: 'start' | 'end', t: number) =>
+    onUpdateShow({
+      ...show,
+      events: resizeColorSpan(show.events || [], stateDuration, startId, side, t),
+    });
+
+  // Strip click: select the event behind a value and bring it into view, playhead untouched
+  const showEvent = (ev: TimelineEvent) => {
+    setSelectedEventIds([ev.id]);
+    onSelectEvent(ev.id);
+    setSelectedSectionId(null);
+    scrollPlayheadIntoView(ev.time);
+    const lane = laneRefs.current[ev.lane && laneRefs.current[ev.lane] ? ev.lane : tracks[0].id];
+    const outer = lane?.closest('.timeline-outer-scroll');
+    if (!lane || !outer) return;
+    const laneBox = lane.getBoundingClientRect();
+    const view = outer.getBoundingClientRect();
+    if (laneBox.bottom > view.bottom) outer.scrollTop += laneBox.bottom - view.bottom;
+    if (laneBox.top < view.top) outer.scrollTop -= view.top - laneBox.top;
+  };
 
   const updateSelectedSection = (patch: Partial<SongSection>) => {
     if (!selectedSection) return;
@@ -2092,6 +2394,191 @@ export default function TimelineEditor({
     if (ev.type === 'cue') return p.cues?.[ev.slot ?? 0]?.sprite || null;
     if (ev.type === 'hit') return p.hits?.[ev.hitIndex ?? 0]?.sprite || null;
     return null;
+  };
+
+  const selectOnClick = (e: React.MouseEvent, ev: TimelineEvent) => {
+    e.stopPropagation();
+    if (suppressNextEventClickRef.current) {
+      suppressNextEventClickRef.current = false;
+      return;
+    }
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      setSelectedEventIds([ev.id]);
+      onSelectEvent(ev.id);
+      setSelectedSectionId(null);
+    }
+  };
+
+  const isColorStretch = (item: LaneLayoutItem) => item.shape === 'off' && item.segment?.prop === 'color';
+  // Dropping a chip of the same kind near the start of a band swaps its value. Anywhere else the
+  // drop goes to the lane, which adds the item where it was dropped.
+  const dropSwaps = (e: React.DragEvent<HTMLDivElement>, item: LaneLayoutItem) =>
+    item.shape === 'band' &&
+    e.dataTransfer.types.includes(`application/x-kohada-type-${item.ev.type}`) &&
+    e.clientX - e.currentTarget.getBoundingClientRect().left <= swapZonePx(item.width);
+
+  const bandActionsRef = useRef<BandActions>(null!);
+  bandActionsRef.current = {
+    mouseDown: (e, item) => {
+      if (!isColorStretch(item)) return startMoveEvent(e, item.ev);
+      // A released stretch is empty lane: dragging on it draws a selection box.
+      e.stopPropagation();
+      startMarqueeSelect(e);
+    },
+    click: (e, item) => {
+      if (isColorStretch(item) && suppressNextLaneClickRef.current) {
+        suppressNextLaneClickRef.current = false;
+        e.stopPropagation();
+        return;
+      }
+      selectOnClick(e, item.ev);
+    },
+    doubleClick: (e, item) => {
+      e.stopPropagation();
+      midiEngine.triggerEvent(item.ev);
+    },
+    dragOver: (e, item) => {
+      if (!dropSwaps(e, item)) {
+        if (swapHoverEventId === item.ev.id) setSwapHoverEventId(null);
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      setSwapHoverEventId(item.ev.id);
+      setDragOverLane(null);
+    },
+    dragLeave: (item) => {
+      if (swapHoverEventId === item.ev.id) setSwapHoverEventId(null);
+    },
+    drop: (e, item) => {
+      setSwapHoverEventId(null);
+      const raw = dropSwaps(e, item) ? e.dataTransfer.getData('application/x-kohada-event') : '';
+      if (!raw) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDragOverLane(null);
+      try {
+        swapEventInPlace(item.ev, JSON.parse(raw));
+      } catch (err) {
+        console.error('Drop parse failed', err);
+      }
+    },
+    startEdge: startResizeBand,
+  };
+
+  const renderStateItem = (item: LaneLayoutItem) => {
+    const { ev, segment } = item;
+    return (
+      <BandItem
+        key={ev.id}
+        item={item}
+        pxPerSec={pxPerSec}
+        selected={selectedEventId === ev.id || selectedEventIds.includes(ev.id)}
+        isSwapTarget={swapHoverEventId === ev.id}
+        canDragEdges={
+          item.shape === 'band' &&
+          (segment?.prop === 'color' || (!!segment?.endedBy && bandPropOf(segment.endedBy) === segment.prop))
+        }
+        hint="Drag to move · Shift+Click to multi-select · Double-click to audition"
+        actions={bandActionsRef}
+      />
+    );
+  };
+
+  /** What the blade is over: the lane row, the snapped time, and why it cannot cut there (if it cannot). */
+  const bladeTarget = (e: React.MouseEvent) => {
+    for (const track of tracks) {
+      const box = laneRefs.current[track.id]?.getBoundingClientRect();
+      if (!box || e.clientY < box.top || e.clientY >= box.bottom || e.clientX < box.left) continue;
+      const x = e.clientX - box.left;
+      const y = e.clientY - box.top;
+      const layout = laneLayouts.get(track.id);
+      const row = layout?.subRows.find((sr) => y >= sr.top - 2 && y < sr.top + sr.height + 2);
+      if (!row) return null;
+      const inRow = (item: { top: number; left: number; width: number }) =>
+        item.top === row.top && x >= item.left && x < item.left + item.width + 1;
+      const item = layout?.items.find((it) => it.shape === 'band' && inRow(it));
+      const t = e.altKey ? Number(Math.max(0, Math.min(duration, x / pxPerSec)).toFixed(3)) : snapTime(x / pxPerSec);
+      const segment = item?.segment;
+      let problem = '';
+      if (!item || !segment) {
+        const behind = layout?.backdrops.find(inRow);
+        if (behind?.ghost) problem = 'This value is set on another track. Cut it there';
+        else if (behind) problem = 'Nothing is held here, so there is nothing to cut';
+        else problem = 'Only held values can be cut: color, speed, BPM, master, mutes and BLACKOUT / WHITE';
+      } else if (!canCut(segment, t)) {
+        problem = e.altKey
+          ? 'Too close to the edge to cut here'
+          : 'The snap point is too close to the edge. Hold Alt to cut exactly where you point';
+      }
+      return { box, row, item, segment, t, problem };
+    }
+    return null;
+  };
+
+  const moveBlade = (e: React.MouseEvent) => {
+    const line = bladeLineRef.current;
+    const wrap = canvasWrapRef.current;
+    if (!line || !wrap) return;
+    const target = bladeTarget(e);
+    line.hidden = !target;
+    wrap.classList.toggle('no-cut', !!target?.problem);
+    if (!target) return;
+    const { box, row, t, problem } = target;
+    const origin = wrap.getBoundingClientRect();
+    line.classList.toggle('is-off', !!problem);
+    line.style.transform = `translate3d(${t * pxPerSec}px, ${box.top - origin.top + row.top - 4}px, 0)`;
+    line.style.height = `${row.height + 8}px`;
+    (line.firstElementChild as HTMLElement).textContent = formatTime(t);
+  };
+
+  const cutAtMouse = (e: React.MouseEvent) => {
+    const target = bladeTarget(e);
+    if (!target) return;
+    const { item, segment, t, problem } = target;
+    const result = !problem && item && segment ? cutSpan(show.events || [], item.ev, segment, t) : null;
+    if (!result) {
+      onToast?.(problem);
+      return;
+    }
+    onUpdateShow({ ...show, events: result.events });
+    onToast?.(`Cut "${item?.ev.label}" at ${formatTime(t)}`);
+  };
+
+  /** In blade mode the lanes only cut: no selecting, dragging or auditioning. */
+  const inLane = (e: React.SyntheticEvent) => bladeOn && !!(e.target as HTMLElement).closest('.daw-lane');
+  const swallowInLane = (e: React.SyntheticEvent) => {
+    if (inLane(e)) e.stopPropagation();
+  };
+  const bladeHandlers = bladeOn
+    ? {
+        onMouseMove: moveBlade,
+        onMouseLeave: () => {
+          if (bladeLineRef.current) bladeLineRef.current.hidden = true;
+        },
+        onMouseDownCapture: (e: React.MouseEvent) => {
+          if (e.button !== 0 || !inLane(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          cutAtMouse(e);
+        },
+        onClickCapture: swallowInLane,
+        onDoubleClickCapture: swallowInLane,
+      }
+    : undefined;
+
+  // The cut a selected part can be rejoined at: the one it starts with, or else the one it ends with
+  const selectedSegment = selectedEvent ? bandRows.bySource.get(selectedEvent.id) : undefined;
+  const joinCut = selectedEvent?.cut ? selectedEvent : selectedSegment?.endedBy?.cut ? selectedSegment.endedBy : null;
+  const rejoinSelected = () => {
+    if (!joinCut || !selectedEvent) return;
+    const into = selectedEvent.cut
+      ? bandRows.segments.get(bandPropOf(selectedEvent) as BandProp)?.find((seg) => seg.endedBy === selectedEvent)?.source
+      : selectedEvent;
+    onUpdateShow({ ...show, events: removeCut(show.events || [], joinCut.id) });
+    setSelectedEventIds(into ? [into.id] : []);
+    onSelectEvent(into?.id ?? null);
+    onToast?.(`Rejoined "${selectedEvent.label}"`);
   };
 
   const activeStageCueMeta = liveStageState?.activeCue
@@ -2286,7 +2773,7 @@ export default function TimelineEditor({
                   style={{ height: 20, padding: '0 6px', fontSize: 11, fontWeight: 700 }}
                   title="Click to edit or tap BPM"
                 >
-                  {show.bpm || 128} <span style={{ opacity: 0.65, fontSize: 9.5, marginLeft: 3 }}>BPM</span>
+                  {show.bpm || 128} <span style={{ opacity: 0.65, fontSize: 9.5, marginLeft: 3, whiteSpace: 'nowrap' }}>SONG BPM</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-52 p-3 flex flex-col gap-2">
@@ -2447,6 +2934,21 @@ export default function TimelineEditor({
             </button>
           </div>
 
+          <button
+            type="button"
+            className={`btn btn-sm blade-btn ${bladeOn ? 'is-on' : ''}`}
+            aria-pressed={bladeOn}
+            onClick={toggleBlade}
+            title={
+              bladeOn
+                ? 'Blade is on: click a held value to cut it. Hold Alt to cut between snap points. C or Esc to stop'
+                : 'Blade: cut a color, speed, BPM, master, mute or BLACKOUT / WHITE in two (C)'
+            }
+          >
+            <Scissors size={12} />
+            Blade
+          </button>
+
           <select
             className="select"
             style={{ fontSize: 11 }}
@@ -2509,6 +3011,17 @@ export default function TimelineEditor({
                     <Scissors size={12} />
                     <span>Split Section at Playhead</span>
                     <kbd className="native-kbd">X</kbd>
+                  </button>
+                  <button
+                    className="native-menu-item"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      splitSelectedAtPlayhead();
+                    }}
+                  >
+                    <Scissors size={12} />
+                    <span>Split Selected at Playhead</span>
+                    <kbd className="native-kbd">Shift+C</kbd>
                   </button>
                   <button
                     className="native-menu-item"
@@ -2713,48 +3226,6 @@ export default function TimelineEditor({
                 />
               </div>
             )}
-            <div style={{ display: 'flex', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
-              <span
-                style={{
-                  fontSize: 10.5,
-                  padding: '2px 7px',
-                  borderRadius: 4,
-                  background: 'var(--bg-2)',
-                  border: '1px solid var(--border)',
-                  color: 'var(--text-0)',
-                }}
-              >
-                Master: {previewTarget.masterPct}%
-              </span>
-              {previewTarget.colorTint && (
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    padding: '2px 7px',
-                    borderRadius: 4,
-                    background: `${previewTarget.colorTint}28`,
-                    border: `1px solid ${previewTarget.colorTint}`,
-                    color: '#fff',
-                  }}
-                >
-                  Color Override
-                </span>
-              )}
-              {previewTarget.strobe && (
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    padding: '2px 7px',
-                    borderRadius: 4,
-                    background: 'rgba(56,189,248,0.2)',
-                    border: '1px solid #38bdf8',
-                    color: '#7dd3fc',
-                  }}
-                >
-                  STROBE
-                </span>
-              )}
-            </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2799,6 +3270,18 @@ export default function TimelineEditor({
       />
         </>
       )}
+
+      <StateStrip
+        events={show.events || []}
+        spans={stateSpans}
+        songBpm={show.bpm}
+        sections={show.sections || []}
+        cueTransitions={cueTransitions}
+        isPlaying={isPlaying}
+        currentTime={currentTime}
+        subscribePlayhead={subscribePlayhead}
+        onShowEvent={showEvent}
+      />
 
       {/* Workspace Row: Timeline + Flush Docked Right Inspector */}
       <div className="editor-workspace-row">
@@ -2853,7 +3336,7 @@ export default function TimelineEditor({
               const layout = laneLayouts.get(lane.id);
               const laneH = layout?.totalHeight ?? getTrackHeight(lane.id);
               const subRows = layout?.subRows || [];
-              const hasLabeledSubRows = subRows.some((sr) => sr.label);
+              const itemCount = layout?.items?.length || 0;
               return (
               <div
                 key={lane.id}
@@ -2862,8 +3345,8 @@ export default function TimelineEditor({
                   height: laneH,
                   borderLeft: `3px solid ${lane.accent || '#38bdf8'}`,
                   position: 'relative',
-                  justifyContent: hasLabeledSubRows ? 'flex-start' : 'center',
-                  paddingTop: hasLabeledSubRows ? 6 : 0,
+                  justifyContent: 'flex-start',
+                  paddingTop: 10,
                 }}
               >
                 {editingTrackId === lane.id ? (
@@ -2880,26 +3363,28 @@ export default function TimelineEditor({
                     }}
                   />
                 ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                  <div className="th-title-line">
                     <div
-                      style={{
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                        color: '#f1f5f9',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        cursor: 'text',
-                      }}
+                      className="th-title"
                       onDoubleClick={() => {
                         setEditingTrackId(lane.id);
                         setEditingTrackName(lane.title);
                       }}
-                      title="Double-click to rename track"
+                      title={`${lane.title} · ${itemCount} item${itemCount === 1 ? '' : 's'} · Double-click to rename`}
                     >
                       {lane.title}
                     </div>
-                    <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                    {subRows[0]?.label && <span className="th-subrow-tag">{subRows[0].label}</span>}
+                    <div className="th-actions">
+                      {itemCount > 0 && (
+                        <button
+                          className="track-mini-btn"
+                          onClick={() => selectTrackEvents(lane.id, lane.title)}
+                          title={`Select all ${itemCount} item${itemCount === 1 ? '' : 's'} on this track`}
+                        >
+                          <ListChecks size={11} />
+                        </button>
+                      )}
                       <button
                         className="track-mini-btn"
                         onClick={() => {
@@ -2922,26 +3407,14 @@ export default function TimelineEditor({
                     </div>
                   </div>
                 )}
-                <div
-                  style={{ fontSize: 9.5, color: '#64748b', cursor: (layout?.items?.length || 0) > 0 ? 'pointer' : 'default' }}
-                  onClick={() => selectTrackEvents(lane.id, lane.title)}
-                  title={(layout?.items?.length || 0) > 0 ? `Click to select all ${layout?.items?.length || 0} items on "${lane.title}"` : undefined}
-                >
-                  {layout?.items?.length || 0} items{subRows.length > 1 ? ` · ${subRows.length} rows` : ''}
-                </div>
-                {/* Aligned DAW Sub-Lane Labels (e.g. FADE / SPEED / MASTER) */}
-                {hasLabeledSubRows &&
-                  subRows.map((sr) =>
-                    sr.label && sr.top >= 26 ? (
-                      <div
-                        key={sr.index}
-                        className="th-subrow-tag"
-                        style={{ top: sr.top, height: sr.height }}
-                      >
-                        {sr.label}
-                      </div>
-                    ) : null
-                  )}
+                {/* Row labels, level with their rows. The first one is in the title line. */}
+                {subRows.slice(1).map((sr) =>
+                  sr.label ? (
+                    <div key={sr.index} className="th-subrow-tag" style={{ top: sr.top, height: sr.height }}>
+                      {sr.label}
+                    </div>
+                  ) : null
+                )}
                 <ResizeHandle
                   direction="vertical"
                   className="row-edge-handle"
@@ -2978,7 +3451,12 @@ export default function TimelineEditor({
             ref={scrollRef}
             onMouseDown={handleScrollAreaMouseDown}
           >
-            <div className="timeline-canvas-wrap" ref={canvasWrapRef} style={{ width: totalWidth }}>
+            <div
+              className={`timeline-canvas-wrap ${bladeOn ? 'is-blade' : ''}`}
+              ref={canvasWrapRef}
+              style={{ width: totalWidth }}
+              {...bladeHandlers}
+            >
               {/* Time Ruler (click or drag to scrub playhead) */}
               <div className="ruler-row" onMouseDown={startScrubTimeline}>
                 {ticks.map((t) => (
@@ -3087,9 +3565,8 @@ export default function TimelineEditor({
                               borderRadius: '50%',
                               background: overrideChip.hex,
                               flexShrink: 0,
-                              boxShadow: `0 0 5px ${overrideChip.hex}`,
                             }}
-                            title={`Section Color: ${overrideChip.name}`}
+                            title={`Plan Song color: ${overrideChip.name}. Does not change the lights by itself.`}
                           />
                         )}
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{sec.name}</span>
@@ -3181,7 +3658,28 @@ export default function TimelineEditor({
                       ) : null
                     )}
 
-                    {packedItems.map(({ ev, left, width, top, height }) => {
+                    {layout?.backdrops.map((item) => (
+                      <BandBackdrop
+                        key={item.key}
+                        item={item}
+                        trackName={
+                          item.ghost
+                            ? (tracks.find((t) => t.id === item.segment.source?.lane) || tracks[0]).title
+                            : undefined
+                        }
+                      />
+                    ))}
+                    {releaseLines.get(lane.id)?.map((line) => (
+                      <div
+                        key={line.id}
+                        className="release-line"
+                        style={{ left: line.time * pxPerSec, height: line.height }}
+                      />
+                    ))}
+
+                    {packedItems.map((item) => {
+                      const { ev, left, width, top, height } = item;
+                      if (item.shape) return renderStateItem(item);
                       const tr = ev.type === 'cue' ? cueTransitions?.get(ev.id) : null;
                       const trPx = tr ? tr.transitionSec * pxPerSec : 0;
                       const isSel = selectedEventId === ev.id || selectedEventIds.includes(ev.id);
@@ -3421,6 +3919,12 @@ export default function TimelineEditor({
                 />
               )}
 
+              {bladeOn && (
+                <div ref={bladeLineRef} className="blade-line" hidden>
+                  <span />
+                </div>
+              )}
+
               {/* Live Drag / Trim Snap Guide & Floating Time Readout */}
               {dragIndicator && (
                 <div
@@ -3532,23 +4036,50 @@ export default function TimelineEditor({
                     <span>Timing</span>
                     <span>{formatTime(selectedEvent.time)}</span>
                   </div>
+                  {selectedColorSpan ? (
+                    <>
+                      {selectedColorSpan.startId === selectedEvent.id && (
+                        <div className="inspector-kv">
+                          <span className="inspector-kv-label">Start (s)</span>
+                          <NumberField
+                            key={`${selectedEvent.id}_start`}
+                            label="Start (s)"
+                            value={Number(selectedColorSpan.start.toFixed(3))}
+                            onCommit={(t) => commitColorEdge(selectedColorSpan.startId, 'start', t)}
+                          />
+                        </div>
+                      )}
+                      <div className="inspector-kv">
+                        <span className="inspector-kv-label">Ends (s)</span>
+                        <NumberField
+                          key={`${selectedEvent.id}_end`}
+                          label="Ends (s)"
+                          value={Number(selectedColorSpan.end.toFixed(3))}
+                          onCommit={(t) => commitColorEdge(selectedColorSpan.startId, 'end', t)}
+                        />
+                      </div>
+                    </>
+                  ) : (
                   <div className="inspector-kv">
                     <span className="inspector-kv-label">Start (s)</span>
-                    <input
-                      type="number"
-                      step="0.05"
-                      className="input"
-                      style={{ height: 24, fontSize: 11.5 }}
+                    <NumberField
+                      key={`${selectedEvent.id}_time`}
+                      label="Start (s)"
                       value={selectedEvent.time}
-                      onChange={(e) => {
-                        const v = Math.max(0, Math.min(duration, Number(e.target.value) || 0));
+                      onCommit={(t) =>
                         onUpdateShow({
                           ...show,
-                          events: (show.events || []).map((ev) => (ev.id === selectedEvent.id ? { ...ev, time: v } : ev)),
-                        });
-                      }}
+                          events: moveEvents(
+                            show.events || [],
+                            new Set([selectedEvent.id]),
+                            Math.max(0, Math.min(duration, t)) - selectedEvent.time,
+                            stateDuration
+                          ),
+                        })
+                      }
                     />
                   </div>
+                  )}
                   <div className="inspector-seg">
                     <button className="inspector-seg-btn" onClick={() => nudgeSelectedEvent(-0.1)}>-0.1s</button>
                     <button className="inspector-seg-btn" onClick={() => nudgeSelectedEvent(-0.025)}>‹</button>
@@ -3565,6 +4096,22 @@ export default function TimelineEditor({
                       </button>
                     )}
                   </div>
+                  {selectedSegment?.on && (
+                    <div className="inspector-seg">
+                      <button className="inspector-seg-btn" onClick={splitSelectedAtPlayhead} title="Cut this in two at the playhead (Shift+C)">
+                        <Scissors size={11} /> Split
+                      </button>
+                      {joinCut && (
+                        <button
+                          className="inspector-seg-btn"
+                          onClick={rejoinSelected}
+                          title={selectedEvent.cut ? 'Remove the cut this part starts at' : 'Remove the cut this part ends at'}
+                        >
+                          <Link2 size={11} /> Rejoin
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Cue-specific Transition & Behavior (Per-Cue Fade — auto pre-fired!) */}
@@ -3698,16 +4245,12 @@ export default function TimelineEditor({
                     </div>
                     <div className="inspector-kv">
                       <span className="inspector-kv-label">Tempo</span>
-                      <input
-                        type="number"
-                        className="input"
-                        style={{ height: 24, textAlign: 'center', fontWeight: 700 }}
-                        min={40}
-                        max={300}
-                        step={0.5}
+                      <NumberField
+                        key={`${selectedEvent.id}_bpm`}
+                        label="Tempo"
                         value={selectedEvent.bpm ?? 128}
-                        onChange={(e) => {
-                          const nextBpm = Math.max(40, Math.min(300, Math.round((Number(e.target.value) || 128) * 10) / 10));
+                        onCommit={(bpm) => {
+                          const nextBpm = Math.max(40, Math.min(300, Math.round(bpm * 10) / 10));
                           onUpdateShow({
                             ...show,
                             events: (show.events || []).map((ev) =>
@@ -3990,13 +4533,7 @@ export default function TimelineEditor({
                 )}
                 <button
                   className="btn btn-sm btn-danger btn-icon-sq"
-                  onClick={() => {
-                    onUpdateShow({
-                      ...show,
-                      events: (show.events || []).filter((ev) => ev.id !== selectedEvent.id),
-                    });
-                    onSelectEvent(null);
-                  }}
+                  onClick={deleteSelectedEvents}
                   title="Delete"
                 >
                   <Trash2 size={12} />
@@ -4232,7 +4769,7 @@ export default function TimelineEditor({
       <div className="inspector-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: 'var(--text-2)' }}>
           <span>
-            {tracks.length} tracks · {(show.sections || []).length} sections · {(show.events || []).length} events
+            {tracks.length} tracks · {(show.sections || []).length} sections · {(storedShow.events || []).length} events
           </span>
           <button
             type="button"
@@ -4310,6 +4847,8 @@ export default function TimelineEditor({
             ['Delete Selected', 'Delete / Backspace'],
             ['Previous / Next Section', '[ / ]'],
             ['Split Section at Playhead', 'X'],
+            ['Blade Tool On / Off', 'C'],
+            ['Split Selected at Playhead', 'Shift+C'],
             ['Drop Timing Marker', 'M'],
             ['Instant Breakdown Snap', 'B'],
             ['Toggle Section Loop', 'L'],
@@ -4321,7 +4860,7 @@ export default function TimelineEditor({
             ['Zoom Timeline', 'Ctrl/Alt + Scroll · + / -'],
             ['Fit Song to View', '0'],
             ['Horizontal Scroll / Pan', 'Shift+Scroll · Middle-Drag'],
-            ['Free-Snap While Dragging', 'Hold Alt'],
+            ['Free-Snap While Dragging or Cutting', 'Hold Alt'],
           ].map(([label, keys]) => (
             <React.Fragment key={label}>
               <span style={{ color: 'var(--text-1)' }}>{label}</span>
@@ -4676,7 +5215,7 @@ export default function TimelineEditor({
 
       {showCueSheetModal && (
         <CueSheetModal
-          show={show}
+          show={storedShow}
           themeId={plannerThemeId}
           intensity={plannerIntensity}
           onSelectTheme={setPlannerThemeId}
@@ -4722,7 +5261,7 @@ export default function TimelineEditor({
           onFixAll={() => {
             let current = show;
             for (const issue of preflightReport.issues) {
-              if (!issue.fixable) continue;
+              if (!issue.fixable || issue.fixAlone) continue;
               current = { ...current, events: applyPreflightFix(current, issue) };
             }
             onUpdateShow(current);

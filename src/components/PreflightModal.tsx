@@ -28,7 +28,7 @@ export default function PreflightModal({
   onFixAll,
   onClose,
 }: PreflightModalProps) {
-  const fixableCount = (report?.issues || []).filter((i) => i.fixable).length;
+  const fixableCount = (report?.issues || []).filter((i) => i.fixable && !i.fixAlone).length;
 
   return (
     <Dialog open onClose={onClose} className="w-[620px]">
@@ -117,7 +117,7 @@ export default function PreflightModal({
                       <button
                         className="btn btn-sm btn-emerald"
                         onClick={() => onFixIssue?.(issue)}
-                        title="Automatically fix this issue"
+                        title={issue.fixAlone ? 'Fix this issue. It changes the lights, so Auto-Fix All leaves it to you' : 'Automatically fix this issue'}
                       >
                         <Wrench size={11} />
                         Fix

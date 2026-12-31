@@ -31,7 +31,7 @@ node ".agents/skills/kohada-song-show-generator/scripts/dump_kohada_catalog.cjs"
 ```
 
 Pass a custom `.asset` path as the first argument if the user specifies a different Kohada show asset.
-- Every cue has `(page, slot, category, name, fadeBeats)` across 4 pages (`AMBIENT`, `BUILD`, `DROP`, `GROOVE`).
+- Every cue has `(page, slot, category, name, fadeBeats)` across every page of the asset (`AMBIENT`, `BUILD`, `DROP`, `GROOVE`).
 - Every page has 8 holdable **HIT pads** (`page, hitIndex, name`).
 - Always prefer picking cues from the actual catalog (including both `page`/`slot` and `cueName`) so Show Studio resolves exact sprites and `fadeBeats`.
 
@@ -52,7 +52,7 @@ Design principles for a great Kohada LX show:
 - **HIT Pads & Accents**:
   - Use holdable `hit` events (`duration: 0.35`–`1.5s`) on major snare slams, riser peaks, and impact accents.
   - Use `accent: "strobe"` (`duration: 0.5`–`2.0s`) sparingly at peak riser climaxes or breakdown slams.
-  - Use `accent: "blackout"` for dramatic silence/false-drop cuts (remember `blackout` is a **toggle** — fire it again or follow with `release` to turn blackout back off!).
+  - Use `accent: "blackout"` for dramatic silence/false-drop cuts (remember `blackout` is a **toggle** — the next `cue`, `hit` or `release` turns it off; a second `blackout` turns it off too, but only if nothing has done so already).
 - **Color Storytelling**:
   - Use `color` events (`colorName` from the 11 Kohada chips, plus `"Color OFF"` to return to each cue's native palette) to give each section a distinct visual identity.
 - **Speed & Grand Master Dynamics**:

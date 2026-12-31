@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('kohadaAPI', {
   openShowPlanDialog: () => ipcRenderer.invoke('dialog:openShowPlan'),
   audioExists: (filePath: string) => ipcRenderer.invoke('audio:exists', filePath),
   readAudioFile: (filePath: string) => ipcRenderer.invoke('audio:readFile', filePath),
+  statAudioFile: (filePath: string) => ipcRenderer.invoke('audio:stat', filePath),
   openKohadaAssetDialog: () => ipcRenderer.invoke('dialog:openKohadaAsset'),
   openKohadaAtlasDialog: () => ipcRenderer.invoke('dialog:openKohadaAtlas'),
   loadDefaultKohadaShow: () => ipcRenderer.invoke('kohada:loadDefault'),
@@ -86,6 +87,32 @@ contextBridge.exposeInMainWorld('kohadaAPI', {
   listVersions: () => ipcRenderer.invoke('versions:list'),
   readVersion: (key: string) => ipcRenderer.invoke('versions:read', key),
   saveVersion: (show: unknown, name?: string) => ipcRenderer.invoke('versions:save', show, name),
+  // Agent connection (electron/mcpIpc.ts)
+  getMcpStatus: () => ipcRenderer.invoke('mcp:getStatus'),
+  setMcpEnabled: (enabled: boolean) => ipcRenderer.invoke('mcp:setEnabled', enabled),
+  setMcpPort: (port: number) => ipcRenderer.invoke('mcp:setPort', port),
+  newMcpToken: () => ipcRenderer.invoke('mcp:newToken'),
+  copyMcpConnection: (kind: 'command' | 'json') => ipcRenderer.invoke('mcp:copyConnection', kind),
+  onMcpStatus: (callback: (status: unknown) => void) => {
+    const handler = (_evt: Electron.IpcRendererEvent, status: unknown) => callback(status);
+    ipcRenderer.on('mcp:status', handler);
+    return () => ipcRenderer.removeListener('mcp:status', handler);
+  },
+  answerAgent: (onRequest: (request: unknown) => void, onCancel: (id: number) => void) => {
+    const request = (_evt: Electron.IpcRendererEvent, value: unknown) => onRequest(value);
+    const cancel = (_evt: Electron.IpcRendererEvent, id: number) => onCancel(id);
+    ipcRenderer.on('mcp:request', request);
+    ipcRenderer.on('mcp:cancel', cancel);
+    ipcRenderer.send('mcp:ready', true);
+    return () => {
+      ipcRenderer.send('mcp:ready', false);
+      ipcRenderer.removeListener('mcp:request', request);
+      ipcRenderer.removeListener('mcp:cancel', cancel);
+    };
+  },
+  isAgentCallWaiting: (id: number) => ipcRenderer.invoke('mcp:isWaiting', id),
+  sendAgentReply: (reply: unknown) => ipcRenderer.send('mcp:reply', reply),
+  readCueSteps: (cueIds: string[]) => ipcRenderer.invoke('kohada:cueSteps', cueIds),
   // Show bundle (.kshowbundle) export (electron/bundleExporter.ts)
   getKohadaExportData: (assetPathOverride?: string) =>
     ipcRenderer.invoke('kohada:getExportData', assetPathOverride),

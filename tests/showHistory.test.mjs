@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHistory } from '../electron/showHistory.cjs';
+import { loadElectronModules } from './loadTs.mjs';
 import { changes, sameContent, restoredCopy } from '../src/lib/showVersions.mjs';
+
+const { showHistory: { createHistory } } = await loadElectronModules(['showHistory']);
 
 const show = { id: 'first', title: 'Concert', items: [
   { id: 'song', title: 'Opener', audioPath: 'opener.wav', events: [{ id: 'cue', time: 5 }] }

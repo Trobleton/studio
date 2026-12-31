@@ -3,10 +3,14 @@
 // - Unclosed toggle accents (BLACKOUT, WHITE, Group Mutes)
 // - Missing SNAP/FAST pre-roll before high-impact Breakdown / Chorus / Drop cues
 // - Overlapping cue collisions (<150ms apart)
+// - The same color placed twice in a row (the second press turns it off)
 // - Events past audio duration
 // - Missing clean RELEASE ALL at 0:00 (for safe setlist transitions)
 
 import { getSectionTypeMeta } from './audioAnalyzer';
+import { COLOR_CHIPS } from './kohadaMidi';
+import { colorChipOf, resolveActiveState } from './playbackState';
+import { buildStateSpans, settleEdit } from './stateSpans';
 import { computeCueTransitions } from './transitionMath';
 import type { KohadaShowAsset, ShowData, TimelineEvent } from '../types/kohada';
 
@@ -17,7 +21,9 @@ export interface PreflightIssue {
   title: string;
   detail: string;
   fixable: boolean;
-  fixKind?: 'close-toggle' | 'insert-snap' | 'clamp-oob' | 'add-start-release';
+  fixKind?: 'close-toggle' | 'insert-snap' | 'clamp-oob' | 'add-start-release' | 'remove-repeated-color';
+  /** The fix changes how the show looks, so it is left out of Auto-Fix All. */
+  fixAlone?: boolean;
   payload?: Record<string, unknown>;
 }
 
@@ -27,6 +33,40 @@ export interface ValidationResult {
   warnings: number;
   infos: number;
   ok: boolean;
+}
+
+/** Events this far past the song end are still counted as inside it. */
+const PAST_END_SEC = 0.05;
+
+/** A WHITE, BLACKOUT or group mute that is still on when the song ends. */
+export interface LeftOn {
+  control: 'white' | 'blackout' | 'mute';
+  /** 0..3 for a mute, else 0. */
+  muteIndex: number;
+  /** The press that switched it on. A later blade cut of the same stretch is not a press. */
+  source: TimelineEvent;
+}
+
+/**
+ * What the lights are left with at the song end, by the rules playback sends by: cues and HITs clear
+ * WHITE and BLACKOUT, the two replace each other, and a press past the end never fires.
+ * Preflight and check_song both ask this, so they cannot disagree.
+ */
+export function leftOnAtEnd(events: readonly TimelineEvent[], duration: number): LeftOn[] {
+  const end = duration > 0 ? duration + PAST_END_SEC : events.reduce((last, ev) => Math.max(last, ev.time || 0), 0) + 1;
+  const spans = buildStateSpans(events, { duration: end });
+  const controls: Array<[LeftOn['control'], number, typeof spans.white]> = [
+    ['blackout', 0, spans.blackout],
+    ['white', 0, spans.white],
+    ...spans.mutes.map((list, i): [LeftOn['control'], number, typeof spans.white] => ['mute', i, list]),
+  ];
+  return controls.flatMap(([control, muteIndex, list]) => {
+    let i = list.length - 1;
+    if (!list[i].value) return [];
+    while (i > 0 && list[i].source?.cut) i--;
+    const source = list[i].source;
+    return source ? [{ control, muteIndex, source }] : [];
+  });
 }
 
 /**
@@ -48,70 +88,44 @@ export function validateShow(
     return { issues, errors: 0, warnings: 0, infos: 0, ok: true };
   }
 
-  // 1. Track toggle states (WHITE=0, BLACKOUT=1, Mutes 0..3)
-  let whiteOn: TimelineEvent | null = null;
-  let blackoutOn: TimelineEvent | null = null;
-  const muteOn: Array<TimelineEvent | null> = [null, null, null, null];
-
-  for (const ev of events) {
-    if (ev.type === 'release') {
-      whiteOn = null;
-      blackoutOn = null;
-      muteOn.fill(null);
-    } else if (ev.type === 'accent') {
-      if (ev.accentIndex === 0) {
-        whiteOn = whiteOn ? null : ev;
-      } else if (ev.accentIndex === 1) {
-        blackoutOn = blackoutOn ? null : ev;
-      }
-    } else if (ev.type === 'mute') {
-      const mIdx = ev.muteIndex ?? 0;
-      if (mIdx >= 0 && mIdx < 4) {
-        muteOn[mIdx] = muteOn[mIdx] ? null : ev;
-      }
-    }
-  }
-
-  if (blackoutOn) {
-    issues.push({
-      id: `unclosed_bo_${blackoutOn.id}`,
-      severity: 'error',
-      time: blackoutOn.time,
-      title: 'Unclosed BLACKOUT Toggle',
-      detail: `BLACKOUT turned ON at ${blackoutOn.time.toFixed(2)}s and is never toggled OFF or released — stage will stay dark!`,
-      fixable: true,
-      fixKind: 'close-toggle',
-      payload: { type: 'accent', accentIndex: 1, afterTime: blackoutOn.time },
-    });
-  }
-
-  if (whiteOn) {
-    issues.push({
-      id: `unclosed_white_${whiteOn.id}`,
-      severity: 'error',
-      time: whiteOn.time,
-      title: 'Unclosed WHITE (House) Toggle',
-      detail: `WHITE turned ON at ${whiteOn.time.toFixed(2)}s and is never turned OFF or released.`,
-      fixable: true,
-      fixKind: 'close-toggle',
-      payload: { type: 'accent', accentIndex: 0, afterTime: whiteOn.time },
-    });
-  }
-
-  muteOn.forEach((ev, idx) => {
-    if (ev) {
+  // 1. WHITE, BLACKOUT and group mutes left on at the end of the song
+  for (const { control, muteIndex, source } of leftOnAtEnd(events, duration)) {
+    const at = source.time;
+    if (control === 'blackout') {
       issues.push({
-        id: `unclosed_mute_${idx}_${ev.id}`,
-        severity: 'warning',
-        time: ev.time,
-        title: `Unclosed Mute Grp ${idx + 1}`,
-        detail: `Group ${idx + 1} muted at ${ev.time.toFixed(2)}s and never unmuted or released.`,
+        id: `unclosed_bo_${source.id}`,
+        severity: 'error',
+        time: at,
+        title: 'Unclosed BLACKOUT Toggle',
+        detail: `BLACKOUT turned ON at ${at.toFixed(2)}s and nothing switches it off before the song ends — stage will stay dark!`,
         fixable: true,
         fixKind: 'close-toggle',
-        payload: { type: 'mute', muteIndex: idx, afterTime: ev.time },
+        payload: { type: 'accent', accentIndex: 1, afterTime: at },
+      });
+    } else if (control === 'white') {
+      issues.push({
+        id: `unclosed_white_${source.id}`,
+        severity: 'error',
+        time: at,
+        title: 'Unclosed WHITE (House) Toggle',
+        detail: `WHITE turned ON at ${at.toFixed(2)}s and nothing switches it off before the song ends.`,
+        fixable: true,
+        fixKind: 'close-toggle',
+        payload: { type: 'accent', accentIndex: 0, afterTime: at },
+      });
+    } else {
+      issues.push({
+        id: `unclosed_mute_${muteIndex}_${source.id}`,
+        severity: 'warning',
+        time: at,
+        title: `Unclosed Mute Grp ${muteIndex + 1}`,
+        detail: `Group ${muteIndex + 1} muted at ${at.toFixed(2)}s and never unmuted or released.`,
+        fixable: true,
+        fixKind: 'close-toggle',
+        payload: { type: 'mute', muteIndex, afterTime: at },
       });
     }
-  });
+  }
 
   // 2. Check for sluggish fades on heavy sections (Breakdown, Mega Break, Chorus, Stomp Hits)
   const transitions = computeCueTransitions(events, show.bpm, kohadaShow);
@@ -124,11 +138,9 @@ export function validateShow(
 
     if (!isHeavyEntry) continue;
 
-    // Find first cue near section start (±0.35s)
-    const entryCue = events.find(
-      (ev) => ev.type === 'cue' && Math.abs(ev.time - sec.start) <= 0.35
-    );
-    if (!entryCue) continue;
+    // The look that is up once the section has started (±0.35s): an earlier cue there is already replaced.
+    const entryCue = resolveActiveState(events, sec.start + 0.35).cue.source;
+    if (!entryCue || entryCue.time < sec.start - 0.35) continue;
 
     const tr = transitions.get(entryCue.id);
     if (tr && tr.transitionSec > 0.6) {
@@ -162,9 +174,29 @@ export function validateShow(
     }
   }
 
-  // 4. Out-of-bounds events past audio duration
+  // 4. The same color twice: Kohada LX chips toggle, so the second press releases the color
+  const span = duration > 0 ? duration : (events[events.length - 1].time || 0) + 1;
+  const repeats = buildStateSpans(events, { duration: span }).color.flatMap((s) =>
+    [s, ...(s.restated ?? [])].flatMap((v) => (v.repeatedChip && v.source ? [v.source] : []))
+  );
+  for (const ev of repeats) {
+    const name = COLOR_CHIPS[colorChipOf(ev)].name;
+    issues.push({
+      id: `repeated_color_${ev.id}`,
+      severity: 'warning',
+      time: ev.time,
+      title: `${name} Placed Twice`,
+      detail: `${name} is already on at ${ev.time.toFixed(2)}s, and Kohada LX turns a color off when the same one is pressed again. The fix removes this second ${name}, so the color stays on.`,
+      fixable: true,
+      fixKind: 'remove-repeated-color',
+      fixAlone: true,
+      payload: { eventId: ev.id },
+    });
+  }
+
+  // 5. Out-of-bounds events past audio duration
   if (duration > 0) {
-    const oob = events.filter((e) => e.time > duration + 0.05);
+    const oob = events.filter((e) => e.time > duration + PAST_END_SEC);
     if (oob.length > 0) {
       issues.push({
         id: 'oob_events',
@@ -179,7 +211,7 @@ export function validateShow(
     }
   }
 
-  // 5. Clean start check (RELEASE ALL near 0:00)
+  // 6. Clean start check (RELEASE ALL near 0:00)
   const hasStartRelease = events.some((e) => e.type === 'release' && e.time <= 0.25);
   if (!hasStartRelease && events.length >= 4) {
     issues.push({
@@ -221,10 +253,12 @@ export function applyPreflightFix(show: Partial<ShowData>, issue: PreflightIssue
 
   if (issue.fixKind === 'close-toggle' && issue.payload) {
     const p = issue.payload as { type: string; accentIndex?: number; muteIndex?: number; afterTime: number };
-    const closeTime = Math.min(
+    let closeTime = Math.min(
       duration > 0 ? Math.max(0.1, duration - 0.15) : p.afterTime + 1.0,
       Number((p.afterTime + 0.5).toFixed(3))
     );
+    // Pressed this close to the end: the closing press must still come after the one that opened it.
+    if (closeTime <= p.afterTime) closeTime = Number((p.afterTime + Math.max(0, duration - p.afterTime) / 2).toFixed(3));
     if (p.type === 'accent') {
       events.push({
         id: `evt_fix_acc_${now}`,
@@ -268,6 +302,11 @@ export function applyPreflightFix(show: Partial<ShowData>, issue: PreflightIssue
         events[i] = { ...events[i], time: maxT };
       }
     }
+  } else if (issue.fixKind === 'remove-repeated-color' && issue.payload) {
+    const p = issue.payload as { eventId: string };
+    // Later presses of the color count on it being off here: without this they would turn it off.
+    const kept = settleEdit(events, events.filter((ev) => ev.id !== p.eventId));
+    return [...kept].sort((a, b) => a.time - b.time);
   } else if (issue.fixKind === 'add-start-release') {
     events.push({
       id: `evt_fix_rel_${now}`,

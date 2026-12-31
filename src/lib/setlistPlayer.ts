@@ -1,4 +1,6 @@
 import { midiEngine, COLOR_CHIPS, type TriggerEventOptions } from './kohadaMidi';
+import { PLAY_BOUNDARY_SEC, planPlaybackStart, resolveActiveState } from './playbackState';
+import { sortShowEvents } from './transitionMath';
 import type {
   KohadaShowAsset,
   KohadaSprite,
@@ -93,46 +95,10 @@ export function computeLiveStageForEvents(
   currentTime: number,
   kohadaShow: KohadaShowAsset | null | undefined
 ): LiveStageState {
-  const sorted = [...(events || [])].sort((a, b) => a.time - b.time);
-  let activeCue: TimelineEvent | null = null;
-  let activeHit: TimelineEvent | null = null;
-  let colorTint: string | null = null;
-  let masterPct = 100;
-  let blackout = false;
-  let whiteHouse = false;
-  let strobe = false;
-
-  for (const ev of sorted) {
-    if (ev.time > currentTime + 0.02) break;
-    if (ev.type === 'cue') {
-      activeCue = ev;
-    } else if (ev.type === 'hit') {
-      if (currentTime <= ev.time + (ev.duration || 1.0)) {
-        activeHit = ev;
-      }
-    } else if (ev.type === 'color') {
-      colorTint = ev.colorIndex === 11 || ev.colorIndex == null ? null : COLOR_CHIPS[ev.colorIndex]?.hex || null;
-    } else if (ev.type === 'master') {
-      masterPct = ev.masterValue ?? 100;
-    } else if (ev.type === 'accent') {
-      if (ev.accentIndex === 0) {
-        whiteHouse = !whiteHouse;
-        if (whiteHouse) blackout = false;
-      } else if (ev.accentIndex === 1) {
-        blackout = !blackout;
-        if (blackout) whiteHouse = false;
-      } else if (ev.accentIndex === 2) {
-        if (currentTime <= ev.time + (ev.duration || 1.0)) {
-          strobe = true;
-        }
-      }
-    } else if (ev.type === 'release') {
-      colorTint = null;
-      blackout = false;
-      whiteHouse = false;
-      strobe = false;
-    }
-  }
+  // The same rules live playback uses, so the preview shows what the rig does.
+  const state = resolveActiveState(events, currentTime + PLAY_BOUNDARY_SEC);
+  const activeCue = state.cue.source;
+  const activeHit = state.hit.active ? state.hit.source : null;
 
   const resolveSprite = (ev: TimelineEvent | null): KohadaSprite | null => {
     if (!ev || !kohadaShow?.pages) return null;
@@ -147,11 +113,11 @@ export function computeLiveStageForEvents(
     activeCue,
     activeHit,
     activeSprite: resolveSprite(activeHit) || resolveSprite(activeCue),
-    colorTint,
-    masterPct,
-    blackout,
-    whiteHouse,
-    strobe,
+    colorTint: state.color.active ? COLOR_CHIPS[state.color.value].hex : null,
+    masterPct: state.master.value,
+    blackout: state.blackout.value,
+    whiteHouse: state.white.value,
+    strobe: state.strobe.active,
   };
 }
 
@@ -543,13 +509,26 @@ export class SetlistPlayer {
     }
 
     // Lighting setup at item start
+    let restoring = false;
     if (item.type === 'song') {
-      midiEngine.setTrackedPage(0);
       const show = item.showId ? this.showsById.get(item.showId) : undefined;
-      for (const ev of show?.events || []) {
-        if (ev.time < clampedOffset - 0.02) {
-          this.firedEventIds.add(ev.id);
-        }
+      const { passed, state } = planPlaybackStart(show?.events, clampedOffset, { songBpm: show?.bpm });
+      for (const ev of passed) {
+        this.firedEventIds.add(ev.id);
+      }
+      if (clampedOffset > 0) {
+        // Starting inside the song (resume): put the rig where playing up to here would have.
+        restoring = true;
+        midiEngine.restorePlaybackState(state, {
+          sendGoAfterTile: this.sendGoAfterTile,
+          onDone: () => {
+            restoring = false;
+          },
+        });
+      } else {
+        // Starting at the top keeps the incoming transition look; only the tempo is set.
+        midiEngine.setTrackedPage(0);
+        if (state.bpm) midiEngine.sendBpmTapBurst(state.bpm, 4, `BPM ${state.bpm}`);
       }
       this.currentStageState = computeLiveStageForEvents(
         show?.events || [],
@@ -596,7 +575,8 @@ export class SetlistPlayer {
       if (currItem.type === 'song') {
         const show = currItem.showId ? this.showsById.get(currItem.showId) : undefined;
         const events = show?.events || [];
-        for (const ev of events) {
+        // Hold live events until the restore has gone out, so it cannot overwrite them.
+        for (const ev of restoring ? [] : sortShowEvents(events)) {
           if (!this.firedEventIds.has(ev.id) && ev.time <= elapsed + 0.015) {
             this.firedEventIds.add(ev.id);
             midiEngine.triggerEvent(ev, { sendGoAfterTile: this.sendGoAfterTile });

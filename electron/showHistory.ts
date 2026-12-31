@@ -1,5 +1,4 @@
 // Local version history of shows: autosave drafts and named checkpoints.
-// TypeScript port of showHistory.cjs (same file format and behaviour).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';

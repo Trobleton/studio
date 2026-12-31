@@ -358,11 +358,23 @@ test('a replacement video cannot adopt the removed owner’s same-titled file', 
 });
 
 test('a blocked rename leaves its old name unavailable for adoption', () => {
-  const manifest = manifestOf({ [ID(1)]: { file: '01 - Song.mp3' } });
+  // The file in the way belongs to another playlist's track, so title matching cannot take it either.
+  const manifest = manifestOf({
+    [ID(1)]: { file: '01 - Song.mp3' },
+    [ID(3)]: { file: '02 - Song.mp3', source: OTHER },
+  });
   const plan = planDownloads([entry(1, 'Song', ID(2)), entry(2, 'Song', ID(1))], manifest,
     ['01 - Song.mp3', '02 - Song.mp3']);
   assert.deepEqual(plan.items.map((i) => i.action), ['invalid', 'skip']);
   assert.equal(plan.items[1].keptName, '01 - Song.mp3');
+});
+
+test('a file in the way that nobody owns is recognized by its title, not the blocked old name', () => {
+  const manifest = manifestOf({ [ID(1)]: { file: '01 - Song.mp3' } });
+  const plan = planDownloads([entry(1, 'Song', ID(2)), entry(2, 'Song', ID(1))], manifest,
+    ['01 - Song.mp3', '02 - Song.mp3']);
+  assert.deepEqual(plan.items.map((i) => [i.action, i.keptName]),
+    [['skip', '02 - Song.mp3'], ['skip', '01 - Song.mp3']]);
 });
 
 test('prototype keys survive a manifest round trip and cannot shadow track lookups', () => {

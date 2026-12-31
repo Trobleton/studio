@@ -3,6 +3,7 @@ import { X, Play, Wand2, Trash2, Plus, Table2, Palette } from 'lucide-react';
 import { SECTION_TYPES, getSectionTypeMeta, enrichSectionMetadata } from '../lib/audioAnalyzer';
 import { COLOR_CHIPS } from '../lib/kohadaMidi';
 import { METAL_THEMES } from '../lib/metalShowPlanner';
+import { beatsBetween, shiftBeats, tempoAt, tempoStretches, withSectionTempos } from '../lib/tempoMap';
 import { Dialog } from './ui/dialog';
 import { Button } from './ui/button';
 import type { ShowData, ShowItem, SongSection } from '../types/kohada';
@@ -39,6 +40,8 @@ export default function CueSheetModal({
 }: CueSheetModalProps) {
   const [selectedTheme, setSelectedTheme] = useState(themeId || 'blood-halo');
   const sections = (show?.sections || []).map(enrichSectionMetadata);
+  // Bars are counted at the tempo in effect: the song's, its BPM events, then each section's own.
+  const tempo = tempoStretches(show?.events, Math.max(40, Math.min(300, Number(show?.bpm) || 140)));
 
   const updateRow = (secId: string, patch: Partial<SongSection>) => {
     const next = sections.map((s) => (s.id === secId ? enrichSectionMetadata({ ...s, ...patch }) : s));
@@ -57,19 +60,14 @@ export default function CueSheetModal({
 
   const snapSectionsToBars = () => {
     if (sections.length <= 1) return;
-    const baseBpm = Math.max(40, Math.min(300, Number(show?.bpm) || 140));
-    let activeBpm = baseBpm;
     const next = sections.map((s) => ({ ...s }));
     for (let i = 0; i < next.length - 1; i++) {
-      const secBpm = Number(next[i].bpm);
-      if (Number.isFinite(secBpm) && secBpm >= 40 && secBpm <= 300) activeBpm = secBpm;
-      const barSec = (60 / activeBpm) * 4;
-      const dur = Math.max(barSec, next[i].end - next[i].start);
-      const snappedBars = Math.max(1, Math.round(dur / barSec));
+      const counted = withSectionTempos(tempo, next.slice(0, i + 1));
+      const snappedBars = Math.max(1, Math.round(beatsBetween(counted, next[i].start, next[i].end) / 4));
       const newEnd = Number(
         Math.min(
           next[next.length - 1].end - 0.5,
-          next[i].start + snappedBars * barSec
+          shiftBeats(counted, next[i].start, snappedBars * 4)
         ).toFixed(2)
       );
       if (newEnd > next[i].start + 0.5 && newEnd < next[i + 1].end - 0.5) {
@@ -206,13 +204,14 @@ export default function CueSheetModal({
             </thead>
             <tbody>
               {(() => {
-                let runningBpm = Math.max(40, Math.min(300, Number(show?.bpm) || 140));
+                const counted = withSectionTempos(tempo, sections);
                 return sections.map((sec, idx) => {
+                  // The BPM field shows the section's own value, else the tempo at its start.
                   const explicitBpm = Number(sec.bpm);
                   const hasBpm = Number.isFinite(explicitBpm) && explicitBpm >= 40 && explicitBpm <= 300;
-                  if (hasBpm) runningBpm = explicitBpm;
+                  const runningBpm = tempoAt(counted, sec.start)!.bpm;
                   const dur = Math.max(0, sec.end - sec.start);
-                  const bars = dur / ((60 / runningBpm) * 4);
+                  const bars = beatsBetween(counted, sec.start, sec.end) / 4;
                   return (
                     <tr key={sec.id}>
                       <td style={{ color: '#64748b', fontWeight: 700 }}>{idx + 1}</td>

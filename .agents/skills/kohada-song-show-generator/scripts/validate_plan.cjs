@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
-const { parseKohadaShowAsset } = require(path.join(APP_ROOT, 'electron', 'kohadaParser.cjs'));
+const { parseKohadaShowAsset } = require('./load_parser.cjs');
 const CONFIG_PATH = path.join(APP_ROOT, 'config.json');
 const DEFAULT_ASSET =
   'D:\\VRChat Projects\\Unity\\2027 Home\\Assets\\KHDakaKohada\\KohadaLX\\Core\\Presets\\KohadaLX_PresetShow.asset';
@@ -18,6 +18,7 @@ const VALID_TYPES = new Set([
   'color',
   'fade',
   'speed',
+  'bpm',
   'master',
   'mute',
   'release',
@@ -41,6 +42,10 @@ function norm(s) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+function sendOrder(e) {
+  return { release: 0, cue: 1, hit: 2, accent: 3 }[norm(e?.type)] ?? 1;
 }
 
 function loadCatalog(explicitAsset) {
@@ -87,6 +92,7 @@ const errors = [];
 const warnings = [];
 const catalog = loadCatalog(process.argv[3]);
 
+const lastPage = Math.max(4, catalog?.pages.length ?? 0) - 1;
 const cueNames = new Set();
 const hitNames = new Set();
 if (catalog) {
@@ -136,7 +142,7 @@ let whiteOn = false;
 
 const sortedEvents = events
   .map((e, idx) => ({ e, idx, t: parseTime(e?.time ?? e?.start) }))
-  .sort((a, b) => (a.t || 0) - (b.t || 0));
+  .sort((a, b) => (a.t || 0) - (b.t || 0) || sendOrder(a.e) - sendOrder(b.e));
 
 for (const { e, idx, t } of sortedEvents) {
   if (!e || typeof e !== 'object') {
@@ -154,8 +160,14 @@ for (const { e, idx, t } of sortedEvents) {
   }
   counts[type] = (counts[type] || 0) + 1;
 
+  // A cue or HIT switches WHITE and BLACKOUT off, as it does in the app.
+  if (type === 'cue' || type === 'hit') {
+    blackoutOn = false;
+    whiteOn = false;
+  }
+
   if (type === 'cue') {
-    if (e.page != null && (e.page < 0 || e.page > 3)) {
+    if (e.page != null && (e.page < 0 || e.page > lastPage)) {
       errors.push(`Event[${idx}] cue has out-of-range page: ${e.page}`);
     }
     if (e.slot != null && (e.slot < 0 || e.slot > 31)) {
@@ -165,7 +177,7 @@ for (const { e, idx, t } of sortedEvents) {
       warnings.push(`Event[${idx}] cueName "${e.cueName}" not found in active Kohada asset.`);
     }
   } else if (type === 'hit') {
-    if (e.page != null && (e.page < 0 || e.page > 3)) {
+    if (e.page != null && (e.page < 0 || e.page > lastPage)) {
       errors.push(`Event[${idx}] hit has out-of-range page: ${e.page}`);
     }
     if (e.hitIndex != null && (e.hitIndex < 0 || e.hitIndex > 7)) {
@@ -176,7 +188,7 @@ for (const { e, idx, t } of sortedEvents) {
     }
   } else if (type === 'accent') {
     const accKey = norm(e.accent || e.label);
-    const idxVal = e.accentIndex ?? (accKey.includes('white') ? 0 : accKey.includes('black') ? 1 : 2);
+    const idxVal = e.accentIndex ?? (accKey.includes('white') || accKey.includes('house') ? 0 : accKey.includes('black') ? 1 : 2);
     if (idxVal === 0) {
       whiteOn = !whiteOn;
       if (whiteOn) blackoutOn = false;

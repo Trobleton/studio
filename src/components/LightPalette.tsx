@@ -136,6 +136,8 @@ const LightPalette = React.memo(function LightPalette({
 
   const startDrag = (e: React.DragEvent, payload: Record<string, unknown>) => {
     e.dataTransfer.setData('application/x-kohada-event', JSON.stringify(payload));
+    // Readable while dragging, unlike the payload: lets the timeline show where a drop would swap.
+    e.dataTransfer.setData(`application/x-kohada-type-${payload.type}`, '1');
     e.dataTransfer.effectAllowed = 'copy';
   };
 

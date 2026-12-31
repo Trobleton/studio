@@ -382,7 +382,7 @@ test('audio format comes from the file header; unknown formats give null', () =>
   assert.deepEqual(probe.parseAudioHeader(Buffer.from('not audio at all, just text')), { sampleRate: null, channels: null });
 });
 
-// ---- Version history (TypeScript port of showHistory.cjs) -------------------
+// ---- Version history (electron/showHistory.ts) -------------------------------
 
 test('history port: ten drafts per show, all named checkpoints, survives a restart', async (t) => {
   const dir = await scratch(t);

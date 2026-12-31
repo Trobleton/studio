@@ -20,7 +20,7 @@ const hooks = registerHooks({
 });
 const { analyzeSamples } = await import('../src/lib/songAnalysis.ts');
 const { generateMetalShowPlan } = await import('../src/lib/metalShowPlanner.ts');
-const { validateShow } = await import('../src/lib/showValidator.ts');
+const { validateShow, applyPreflightFix } = await import('../src/lib/showValidator.ts');
 hooks.deregister();
 
 const kohadaShow = {
@@ -161,4 +161,32 @@ test('equally strong attacks get more room in a verse than in a chorus', () => {
   const hits = plan({ show, music }).events.filter(e => e.type === 'hit');
   const verse = hits.filter(h => h.time < 32).length;
   assert.ok(verse > 0 && verse < hits.length - verse);
+});
+
+test('the same color twice is a warning, and its fix keeps the color on', () => {
+  const chip = (id, time, colorIndex) => ({ id, type: 'color', time, colorIndex, label: id });
+  const show = { duration: 40, events: [chip('a', 5, 7), chip('b', 20, 7), chip('c', 30, 6)] };
+  const issues = validateShow(show, kohadaShow).issues.filter(i => i.fixKind === 'remove-repeated-color');
+  assert.deepEqual(issues.map(i => [i.time, i.severity, i.fixAlone]), [[20, 'warning', true]]);
+  assert.deepEqual(applyPreflightFix(show, issues[0]).map(e => e.id), ['a', 'c']);
+  const between = { duration: 40, events: [chip('a', 5, 7), { id: 'r', type: 'release', time: 10 }, chip('b', 20, 7)] };
+  assert.ok(!validateShow(between, kohadaShow).issues.some(i => i.fixKind === 'remove-repeated-color'));
+});
+
+test('re-planning one section never presses the color of its neighbours again', () => {
+  const same = { colorIndex: 7 };
+  const sections = [section('verse', 0, 16, same), section('riff', 16, 32, same), section('outro', 32, 48, same)];
+  const chip = (id, time) => ({ id, type: 'color', time, colorIndex: 7, label: 'Purple', lane: 'colors' });
+  const color = { colors: true };
+  const repeats = events => validateShow({ duration: 48, events }, kohadaShow).issues.filter(i => i.fixKind === 'remove-repeated-color');
+  const run = (events, id) => plan({ show: { duration: 48, bpm: 120, sections, events }, sectionIds: [id], layers: color }).events;
+  // The section before already has Purple on: no second press.
+  assert.deepEqual(run([chip('first', 0)], sections[1].id).map(e => e.id), ['first']);
+  // The section after opens with Purple: it must stay on through it.
+  const before = run([chip('last', 32)], sections[1].id);
+  assert.deepEqual(before.map(e => [e.time, e.colorIndex]), [[16, 7]]);
+  assert.deepEqual(repeats(before), []);
+  // A RELEASE ALL at the start clears the color, so the section has to set it again.
+  const released = run([chip('first', 0), { id: 'rel', type: 'release', time: 16 }], sections[1].id);
+  assert.deepEqual(released.filter(e => e.type === 'color').map(e => e.time), [0, 16]);
 });

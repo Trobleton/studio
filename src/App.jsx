@@ -30,23 +30,37 @@ import MidiSetupView from './components/MidiSetupView';
 import { ShowPanel, BreakEditorPanel } from './components/ShowStrip';
 import ExportBundleDialog from './components/ExportBundleDialog';
 import ShowHistory from './components/ShowHistory';
+import AgentPanel from './components/AgentPanel';
 import TitleBar from './components/TitleBar';
 import { Toaster } from './components/ui/sonner';
 import { toast } from 'sonner';
 import { BorderBeam } from './components/magicui/border-beam';
 import ResizeHandle, { usePersistedSize } from './components/ResizeHandle';
 import { midiEngine, COLOR_CHIPS } from './lib/kohadaMidi';
-import { computePlaybackStateAt } from './lib/playbackState';
+import { PLAY_BOUNDARY_SEC, resolveActiveState } from './lib/playbackState';
+import { placeColor, settleEdit } from './lib/stateSpans';
+import { foldCuts, openCuts } from './lib/spanCuts';
 import { analyzeAudioBuffer } from './lib/audioAnalyzer';
 import { buildMidiFileBytes } from './lib/midiExporter';
 import { computeCueTransitions, sortShowEvents, migrateFadeEventsToCues } from './lib/transitionMath';
 import { parseShowPlan } from './lib/showPlanImporter';
 import { generateMetalShowPlan } from './lib/metalShowPlanner';
 import { expandMetalMacro } from './lib/metalMacros';
+import { tempoAt, tempoStretches } from './lib/tempoMap';
+import { sendBreakLook } from './lib/breakLook';
 import { UI_THEMES, loadSavedUiThemeId, applyUiTheme } from './lib/uiThemes';
 import { useProjectSession } from './lib/useProjectSession';
 import { applyPathMap, splitProject } from './lib/projectSession';
 import { isSharedFile, useShare } from './lib/useShare';
+import { createTrackCache } from './lib/trackCache';
+import { createLivePlayback } from './lib/livePlayback';
+import { useAgentBridge } from './lib/useAgentBridge';
+
+// Prepared tracks survive song changes for the whole session.
+const trackCache = createTrackCache({
+  stat: async (path) => window.kohadaAPI.statAudioFile?.(path),
+  load: async (path) => analyzeAudioBuffer(await window.kohadaAPI.readAudioFile(path)),
+});
 
 function createEmptyShow() {
   return {
@@ -138,6 +152,40 @@ function createFallbackKohadaShow() {
   return { showName: 'Generic Kohada Grid', sourcePath: '', pages };
 }
 
+/** The show with new content for the song on screen. */
+function withActiveSong(prev, nextSongData) {
+  const items = prev.items || [];
+  const activeId = prev.activeItemId;
+  const updatedItems = items.map((it) =>
+    it.id === activeId && it.kind === 'song'
+      ? {
+          ...it,
+          title: nextSongData.title,
+          bpm: nextSongData.bpm,
+          duration: nextSongData.duration,
+          sections: nextSongData.sections,
+          events: nextSongData.events,
+          markers: nextSongData.markers,
+          tracks: nextSongData.tracks,
+        }
+      : it
+  );
+  return {
+    ...prev,
+    items: updatedItems,
+    // Keep top-level mirror of active song for backward-compatible exports
+    audioPath: nextSongData.audioPath || prev.audioPath,
+    audioName: nextSongData.audioName || prev.audioName,
+    duration: nextSongData.duration || prev.duration,
+    bpm: nextSongData.bpm || prev.bpm,
+    sections: nextSongData.sections || prev.sections,
+    events: nextSongData.events || prev.events,
+    markers: nextSongData.markers || prev.markers,
+    tracks: nextSongData.tracks || prev.tracks,
+    updatedAt: Date.now(),
+  };
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('editor'); // editor | launcher | midi
   const [kohadaShow, setKohadaShow] = useState(null);
@@ -204,6 +252,8 @@ export default function App() {
     },
     [syncHistoryMeta]
   );
+  // The timeline only knows the active song, but an undo step is the whole show.
+  const recordEditorUndo = useCallback(() => recordUndoSnapshot(showRef.current), [recordUndoSnapshot]);
 
   // Resizable Left Dock width (persisted)
   const [paletteWidth, setPaletteWidth, resetPaletteWidth] = usePersistedSize(
@@ -261,9 +311,6 @@ export default function App() {
   const loopRangeRef = useRef(null);
   const rafRef = useRef(null);
   const breakTimerRef = useRef(null);
-  const firedEventIdsRef = useRef(new Set());
-  const preFiredCueFadeIdsRef = useRef(new Set());
-  const activeFxFadeRef = useRef(3);
   const playheadSubscribersRef = useRef(new Set());
   const lastUiTimeSyncRef = useRef(0);
   const showRef = useRef(show);
@@ -382,6 +429,7 @@ export default function App() {
   });
 
   // Initialize MIDI, default KohadaShow asset, config, and saved shows
+  const [booted, setBooted] = useState(false);
   useEffect(() => {
     let unsubPorts = () => {};
     let unsubLogs = () => {};
@@ -440,7 +488,7 @@ export default function App() {
       }
     }
 
-    boot();
+    boot().finally(() => setBooted(true));
     return () => {
       unsubPorts();
       unsubLogs();
@@ -489,7 +537,6 @@ export default function App() {
       playOffsetRef.current = 0;
       setCurrentTime(0);
       notifyPlayhead(0);
-      firedEventIdsRef.current.clear();
       setLastTriggeredEvent(null);
     }
   }, [notifyPlayhead]);
@@ -498,29 +545,30 @@ export default function App() {
   const decodeSongAudio = useCallback(
     async (filePath, { adding = false } = {}) => {
       const loadId = ++loadIdRef.current;
-      if (filePath && audioRef.current?.path === filePath) {
-        setIsLoadingAudio(false);
-        setLoadingTrackName('');
-        return audioRef.current.analysis;
-      }
-      if (!adding) {
+      const current = !!filePath && audioRef.current?.path === filePath;
+      const unload = () => {
+        if (adding) return;
         audioRef.current = null;
         setPeaks([]);
         setTransients([]);
-      }
-      if (!filePath) {
-        setIsLoadingAudio(false);
-        setLoadingTrackName('');
-        return null;
-      }
-      setLoadingTrackName(filePath.split(/[\\/]/).pop() || 'Audio Track');
-      setIsLoadingAudio(true);
+      };
+      setIsLoadingAudio(false);
+      setLoadingTrackName('');
+      if (!current) unload();
+      if (!filePath) return null;
       try {
-        const rawBuf = await window.kohadaAPI.readAudioFile(filePath);
+        // No "preparing" state unless this track really has to be loaded.
+        const analysis = await trackCache.get(filePath, () => {
+          if (loadId !== loadIdRef.current) return;
+          if (current) unload(); // the file changed on disk
+          setLoadingTrackName(filePath.split(/[\\/]/).pop() || 'Audio Track');
+          setIsLoadingAudio(true);
+        }, current ? audioRef.current.analysis : undefined);
         if (loadId !== loadIdRef.current) return null;
-        const analysis = await analyzeAudioBuffer(rawBuf);
-        if (loadId !== loadIdRef.current) return null;
-        audioRef.current = { path: filePath, analysis };
+        // Playback compares this object by identity: keep it for an unchanged track.
+        if (audioRef.current?.path !== filePath || audioRef.current.analysis !== analysis) {
+          audioRef.current = { path: filePath, analysis };
+        }
         setPeaks(analysis.peaks);
         setTransients(analysis.transients || []);
         return analysis;
@@ -538,6 +586,12 @@ export default function App() {
     },
     [showToast]
   );
+
+  // Opening a different show forgets the previous show's tracks.
+  useEffect(() => {
+    const paths = (show.items || []).map((it) => it.audioPath).concat(show.audioPath);
+    trackCache.openShow(show.id, paths.filter(Boolean));
+  }, [show.id]);
 
   const restoreSnapshot = useCallback((snapshot) => {
     const target = snapshot.items.find((item) => item.id === snapshot.activeItemId) || snapshot.items[0];
@@ -603,31 +657,24 @@ export default function App() {
       gainNodeRef.current.gain.value = mutedRef.current ? 0 : volumeRef.current;
       src.connect(gainNodeRef.current);
 
-      let eventSource = activeSongRef.current?.events;
-      let events = sortShowEvents(eventSource);
-      let cursor = 0;
-      firedEventIdsRef.current.clear();
-      preFiredCueFadeIdsRef.current.clear();
-      for (const ev of events) {
-        if (ev.time >= clampedOffset - 0.02) break;
-        cursor++;
-        firedEventIdsRef.current.add(ev.id);
-      }
-
-      // Reset Kohada LX to defaults (Release All) and restore persistent state at playhead
-      const restoredState = computePlaybackStateAt(events, clampedOffset - 0.02);
-      activeFxFadeRef.current = restoredState.fadeIndex;
+      const playingSong = activeSongRef.current;
+      const live = createLivePlayback({
+        events: playingSong.events,
+        songBpm: playingSong.bpm,
+        startSec: clampedOffset,
+        engine: midiEngine,
+        sendGoAfterTile: () => sendGoRef.current,
+      });
       playOffsetRef.current = clampedOffset;
       setIsPlaying(true);
       notifyPlayhead(clampedOffset);
 
-      const restoreDelayMs = midiEngine.restorePlaybackState(restoredState, {
-        sendGoAfterTile: sendGoRef.current,
+      // Reset Kohada LX to defaults (Release All) and restore persistent state at playhead. Live
+      // events wait for its last message, or a late one could undo them.
+      await new Promise((resolve) => {
+        midiEngine.restorePlaybackState(live.state, { sendGoAfterTile: sendGoRef.current, onDone: resolve });
       });
-      if (restoreDelayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, restoreDelayMs));
-        if (playbackIdRef.current !== playbackId || audioRef.current !== audio) return;
-      }
+      if (playbackIdRef.current !== playbackId || audioRef.current !== audio) return;
 
       playStartCtxTimeRef.current = ctx.currentTime;
       sourceNodeRef.current = src;
@@ -662,67 +709,14 @@ export default function App() {
         // 60/144fps GPU playhead update with zero React re-render cost
         notifyPlayhead(elapsed);
 
-        if (eventSource !== activeSongRef.current?.events) {
-          eventSource = activeSongRef.current?.events;
-          events = sortShowEvents(eventSource);
-          cursor = 0;
-        }
-        while (cursor < events.length && firedEventIdsRef.current.has(events[cursor].id)) cursor++;
-        const FADE_LOOKAHEAD_SEC = 0.04; // Fire Fade 40ms early so co-timed Cues always land dead-on the beat
-        let firedAny = false;
-        for (let i = cursor; i < events.length; i++) {
-          const ev = events[i];
-          if (ev.time > elapsed + FADE_LOOKAHEAD_SEC || (finalExcerpt && ev.time >= end)) break;
-          // 1. Standalone FX-track Fade events: fire 40ms ahead automatically (no manual -0.03s offset needed)
-          if (ev.type === 'fade') {
-            if (!firedEventIdsRef.current.has(ev.id) && ev.time <= elapsed + FADE_LOOKAHEAD_SEC) {
-              firedEventIdsRef.current.add(ev.id);
-              activeFxFadeRef.current = ev.fadeIndex ?? 3;
-              midiEngine.triggerEvent(ev, { sendGoAfterTile: sendGoRef.current });
-              setLastTriggeredEvent(ev);
-              firedAny = true;
-            }
-            continue;
-          }
-
-          // 2. Per-Cue Fade Override (and automatic restore to active FX/Default fade) 40ms ahead of the Cue
-          if (
-            ev.type === 'cue' &&
-            !firedEventIdsRef.current.has(ev.id) &&
-            !preFiredCueFadeIdsRef.current.has(ev.id) &&
-            ev.time <= elapsed + FADE_LOOKAHEAD_SEC
-          ) {
-            preFiredCueFadeIdsRef.current.add(ev.id);
-            const desiredFade = Number.isInteger(ev.fadeOverride)
-              ? ev.fadeOverride
-              : activeFxFadeRef.current;
-            midiEngine.ensureFade(desiredFade);
-          }
-
-          // 3. Normal event trigger on exact timestamp (with priority ordering)
-          if (!firedEventIdsRef.current.has(ev.id) && ev.time <= elapsed + 0.015) {
-            firedEventIdsRef.current.add(ev.id);
-            if (ev.type === 'release') {
-              activeFxFadeRef.current = 3;
-            }
-            const desiredFade =
-              ev.type === 'cue'
-                ? Number.isInteger(ev.fadeOverride)
-                  ? ev.fadeOverride
-                  : activeFxFadeRef.current
-                : undefined;
-            midiEngine.triggerEvent(ev, {
-              sendGoAfterTile: sendGoRef.current,
-              desiredFadeIndex: desiredFade,
-            });
-            setLastTriggeredEvent(ev);
-            firedAny = true;
-          }
-        }
+        // Edits made while playing are picked up here; see livePlayback.ts for what they send.
+        const song = activeSongRef.current?.id === playingSong.id ? activeSongRef.current : playingSong;
+        const fired = live.tick(elapsed, song.events, finalExcerpt ? end : undefined);
+        if (fired) setLastTriggeredEvent(fired);
 
         // Sync React UI state (LCD readout & Stage Monitor) at ~20Hz or immediately on cue trigger
         const nowMs = performance.now();
-        if (firedAny || nowMs - lastUiTimeSyncRef.current >= 50) {
+        if (fired || nowMs - lastUiTimeSyncRef.current >= 50) {
           lastUiTimeSyncRef.current = nowMs;
           setCurrentTime(elapsed);
         }
@@ -765,14 +759,7 @@ export default function App() {
       if (item.kind === 'break') {
         stopAudioInternal(true, false);
         // Trigger break lighting action
-        if (item.lightingMode === 'release') {
-          midiEngine.triggerEvent({ type: 'release' });
-        } else if (item.lightingMode === 'blackout') {
-          midiEngine.triggerEvent({ type: 'accent', accentIndex: 1 });
-        } else if (item.lightingMode === 'ambient') {
-          midiEngine.triggerEvent({ type: 'master', masterValue: 50 });
-          midiEngine.triggerEvent({ type: 'cue', page: 0, slot: 0, label: 'Break Ambient' }, { sendGoAfterTile: sendGoRef.current });
-        }
+        sendBreakLook(midiEngine, item.lightingMode, sendGoRef.current);
 
         if (item.waitForGo) {
           setLiveBreakState({ remainingSec: 0, waitingForGo: true, itemIndex: idx });
@@ -890,7 +877,9 @@ export default function App() {
         const oldRate = playbackRateRef.current || 1.0;
         const elapsed =
           playOffsetRef.current +
-          (audioCtxRef.current.currentTime - playStartCtxTimeRef.current) * oldRate;
+          (sourceNodeRef.current
+            ? (audioCtxRef.current.currentTime - playStartCtxTimeRef.current) * oldRate
+            : 0);
         playbackRateRef.current = clamped;
         setPlaybackRate(clamped);
         startPlaybackFrom(elapsed);
@@ -939,38 +928,7 @@ export default function App() {
       if (opts?.recordHistory !== false) {
         recordUndoSnapshot(showRef.current);
       }
-      setShow((prev) => {
-        const items = prev.items || [];
-        const activeId = prev.activeItemId;
-        const updatedItems = items.map((it) =>
-          it.id === activeId && it.kind === 'song'
-            ? {
-                ...it,
-                title: nextSongData.title,
-                bpm: nextSongData.bpm,
-                duration: nextSongData.duration,
-                sections: nextSongData.sections,
-                events: nextSongData.events,
-                markers: nextSongData.markers,
-                tracks: nextSongData.tracks,
-              }
-            : it
-        );
-        return {
-          ...prev,
-          items: updatedItems,
-          // Keep top-level mirror of active song for backward-compatible exports
-          audioPath: nextSongData.audioPath || prev.audioPath,
-          audioName: nextSongData.audioName || prev.audioName,
-          duration: nextSongData.duration || prev.duration,
-          bpm: nextSongData.bpm || prev.bpm,
-          sections: nextSongData.sections || prev.sections,
-          events: nextSongData.events || prev.events,
-          markers: nextSongData.markers || prev.markers,
-          tracks: nextSongData.tracks || prev.tracks,
-          updatedAt: Date.now(),
-        };
-      });
+      setShow((prev) => withActiveSong(prev, nextSongData));
     },
     [recordUndoSnapshot]
   );
@@ -989,6 +947,49 @@ export default function App() {
     },
     [stopAudioInternal, decodeSongAudio]
   );
+
+  // Agent connection: answers reads from the open show, and shows a place in the editor.
+  // Unlike handleSelectShowItem and handleSeek this never stops or starts playback, and so never
+  // sends MIDI. The bridge refuses the call while anything is playing, paused in a rehearsal or dragged.
+  const showPlaceForAgent = (itemId, sec) => {
+    const target = (showRef.current.items || []).find((i) => i.id === itemId);
+    if (!target) return;
+    if (showRef.current.activeItemId !== itemId) {
+      setSelectedEventId(null);
+      setShow((prev) => ({ ...prev, activeItemId: itemId }));
+      activeSongRef.current = target.kind === 'song' ? target : null;
+      void decodeSongAudio(activeSongRef.current?.audioPath);
+    }
+    playOffsetRef.current = sec;
+    notifyPlayhead(sec);
+    setCurrentTime(sec);
+    setActiveTab('editor');
+  };
+  // One undo step, on its own song. Computed here and not in setShow, because the agent is told the result.
+  const applyAgentEdit = (itemId, sec, events) => {
+    showPlaceForAgent(itemId, sec);
+    const before = { ...showRef.current, activeItemId: itemId };
+    const after = withActiveSong(before, { ...before.items.find((i) => i.id === itemId), events });
+    recordUndoSnapshot(before);
+    showRef.current = after;
+    setShow(after);
+    setSelectedEventId(null);
+    return { before, after };
+  };
+  const agentChanges = useAgentBridge({
+    ready: booted,
+    show,
+    showRef,
+    palette: kohadaShow,
+    projectOpen: !!project.projectDir,
+    dirty: project.dirty,
+    isPlaying: () => isPlaying || !!liveBreakState || isPlayingShowRef.current || !!rehearsalRef.current,
+    isScrubbing: () => isScrubbingRef.current,
+    isLoading: isLoadingAudio,
+    showPlace: showPlaceForAgent,
+    applyEdit: applyAgentEdit,
+    undo: handleUndo,
+  });
 
   // Start a brand-new Show from a dropped audio file
   const handleCreateShowFromAudioFile = useCallback(
@@ -1760,21 +1761,36 @@ export default function App() {
   };
 
   const handleQuickAddEvent = (payload) => {
-    const song = activeSongRef.current;
-    if (!song?.audioPath) return;
+    const stored = activeSongRef.current;
+    if (!stored?.audioPath) return;
+    // Parts of a blade cut are edited on their own here too, as in the timeline
+    const song = { ...stored, events: openCuts(stored.events || [], stored.duration || 10) };
+    const save = (events) =>
+      handleUpdateActiveSong(
+        { ...song, events: foldCuts(settleEdit(song.events, events), song.events).events },
+        { recordHistory: true }
+      );
     if (payload.type === 'macro') {
       const expanded = expandMetalMacro(payload.macroId, currentTime, {
-        bpm: song.bpm,
+        bpm: tempoAt(tempoStretches(song.events, song.bpm), currentTime)?.bpm ?? song.bpm,
         duration: song.duration,
         kohadaShow,
       });
       if (!expanded.length) return;
-      handleUpdateActiveSong(
-        { ...song, events: [...(song.events || []), ...expanded].sort((a, b) => a.time - b.time) },
-        { recordHistory: true }
-      );
+      save([...song.events, ...expanded].sort((a, b) => a.time - b.time));
       setSelectedEventId(expanded[0].id);
       showToast(`Stamped "${payload.label}" (${expanded.length} events)`);
+      return;
+    }
+    if (payload.type === 'color') {
+      const chip = payload.colorIndex ?? 11;
+      const placed = placeColor(song.events, song.duration || 10, chip, Number(currentTime.toFixed(2)), payload.lane);
+      if (placed.already) {
+        showToast(chip === 11 ? 'The color is already released here' : `${payload.label} is already on here`);
+        return;
+      }
+      save(placed.events);
+      setSelectedEventId(placed.selectId);
       return;
     }
     const newEvt = {
@@ -1782,10 +1798,7 @@ export default function App() {
       id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       time: Number(currentTime.toFixed(2)),
     };
-    handleUpdateActiveSong(
-      { ...song, events: [...(song.events || []), newEvt].sort((a, b) => a.time - b.time) },
-      { recordHistory: true }
-    );
+    save([...song.events, newEvt].sort((a, b) => a.time - b.time));
     setSelectedEventId(newEvt.id);
   };
 
@@ -1818,44 +1831,19 @@ export default function App() {
 
   // Live visual stage state at playhead
   const liveStageState = useMemo(() => {
-    const events = sortedActiveEvents;
-    let prevCue = null;
-    let activeCue = null;
-    let activeHit = null;
-    let colorTint = null;
-    let masterPct = 100;
-    let blackout = false;
-    let whiteHouse = false;
-    let strobe = false;
-
-    for (const ev of events) {
-      if (ev.time > currentTime + 0.02) break;
-      if (ev.type === 'cue') {
-        prevCue = activeCue;
-        activeCue = ev;
-      } else if (ev.type === 'hit') {
-        if (currentTime <= ev.time + (ev.duration || 1.0)) activeHit = ev;
-      } else if (ev.type === 'color') {
-        colorTint = ev.colorIndex === 11 ? null : COLOR_CHIPS[ev.colorIndex]?.hex || null;
-      } else if (ev.type === 'master') {
-        masterPct = ev.masterValue ?? 100;
-      } else if (ev.type === 'accent') {
-        if (ev.accentIndex === 0) {
-          whiteHouse = !whiteHouse;
-          if (whiteHouse) blackout = false;
-        } else if (ev.accentIndex === 1) {
-          blackout = !blackout;
-          if (blackout) whiteHouse = false;
-        } else if (ev.accentIndex === 2 && currentTime <= ev.time + (ev.duration || 1.0)) {
-          strobe = true;
-        }
-      } else if (ev.type === 'release') {
-        colorTint = null;
-        blackout = false;
-        whiteHouse = false;
-        strobe = false;
-      }
-    }
+    // The same rules live playback uses, looked up where Play would start from here.
+    const state = resolveActiveState(sortedActiveEvents, currentTime + PLAY_BOUNDARY_SEC, { songBpm: activeSong?.bpm });
+    const activeCue = state.cue.source;
+    const cuesSoFar = sortedActiveEvents.filter(
+      (ev) => ev.type === 'cue' && (ev.time || 0) <= currentTime + PLAY_BOUNDARY_SEC
+    );
+    const prevCue = cuesSoFar[cuesSoFar.length - 2] || null;
+    const activeHit = state.hit.active ? state.hit.source : null;
+    const colorTint = state.color.active ? COLOR_CHIPS[state.color.value].hex : null;
+    const masterPct = state.master.value;
+    const blackout = state.blackout.value;
+    const whiteHouse = state.white.value;
+    const strobe = state.strobe.active;
 
     const resolveSprite = (ev) => {
       if (!ev || !kohadaShow?.pages) return null;
@@ -1901,7 +1889,7 @@ export default function App() {
       whiteHouse,
       strobe,
     };
-  }, [sortedActiveEvents, currentTime, kohadaShow, cueTransitions]);
+  }, [sortedActiveEvents, activeSong?.bpm, currentTime, kohadaShow, cueTransitions]);
 
   const emptyShowFallback = useMemo(() => createEmptyShow(), []);
   const recentShowsList = useMemo(
@@ -2013,6 +2001,8 @@ export default function App() {
             savedShows={savedShows}
             onRestore={(copy) => handleEditShow(copy, { saved: false })}
           />
+
+          <AgentPanel changes={agentChanges} />
 
           {/* File Popover */}
           <div style={{ position: 'relative' }}>
@@ -2329,7 +2319,7 @@ export default function App() {
                   onImportShowPlan={handleImportShowPlan}
                   onApplyShowPlan={applyParsedShowPlan}
                   onUpdateShow={handleUpdateActiveSong}
-                  onRecordUndoSnapshot={recordUndoSnapshot}
+                  onRecordUndoSnapshot={recordEditorUndo}
                   canUndo={historyMeta.canUndo}
                   canRedo={historyMeta.canRedo}
                   onUndo={handleUndo}

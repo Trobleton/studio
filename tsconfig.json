@@ -8,6 +8,10 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    // .js/.jsx/.mjs files are read so TypeScript can resolve imports of them,
+    // but they are NOT type checked (App.jsx and the Show* components included).
+    "allowJs": true,
+    "checkJs": false,
     "isolatedModules": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,

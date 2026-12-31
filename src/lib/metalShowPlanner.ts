@@ -9,6 +9,8 @@ import {
 } from './kohadaMidi';
 import { enrichSectionMetadata, getSectionTypeMeta, type TransientMarker } from './audioAnalyzer';
 import { lightingPhrases, selectImpacts, type Phrase } from './lightingPhrases';
+import { resolveActiveState } from './playbackState';
+import { buildStateSpans } from './stateSpans';
 import { phraseDistance, profile, type SongAnalysis } from './songAnalysis';
 import type { KohadaCue, KohadaHit, KohadaShowAsset, ShowData, SongSection, TimelineEvent } from '../types/kohada';
 
@@ -386,6 +388,11 @@ export function generateMetalShowPlan({
   let lastHit = -Infinity, lastStrobe = -Infinity, lastCue = -Infinity;
   let hitIndex = Math.abs(Math.floor(seed));
   let page = 0;
+  // When only some sections are planned: the colors and releases that stay as they are.
+  const replaces = (ev: TimelineEvent) =>
+    replaceSelectedLayers && (ev.type === 'color' ? layers.colors : layers.fx) &&
+    sections.some((s) => targetIdSet?.has(s.id) && ev.time >= s.start && ev.time < s.end);
+  const staying = existing.filter((ev) => (ev.type === 'color' || ev.type === 'release') && !replaces(ev));
 
   if (isFullSong && layers.fx) {
     generated.push({
@@ -406,6 +413,11 @@ export function generateMetalShowPlan({
     } else if (!manualTempo && region) activeBpm = region.bpm;
 
     if (targetIdSet && !targetIdSet.has(section.id)) continue;
+    if (targetIdSet && layers.colors) {
+      // Start from the color this section inherits: pressing that chip again would turn it off.
+      const earlier = [...staying, ...generated].filter((ev) => ev.time < start || (ev.type === 'release' && ev.time <= start));
+      lastColor = resolveActiveState(earlier, start).color.value;
+    }
     const beat = 60 / activeBpm, bar = beat * 4;
     const meta = getSectionTypeMeta(section.role);
     const role = meta.id;
@@ -592,7 +604,16 @@ export function generateMetalShowPlan({
     e.duration = Math.max(0, Math.min(e.duration ?? 0, duration - e.time));
     counts[e.lane as keyof typeof counts]++;
   }
-  const merged = [...kept, ...generated].sort((a, b) => a.time - b.time);
+  let merged = [...kept, ...generated].sort((a, b) => a.time - b.time);
+  if (targetIdSet && layers.colors) {
+    // The next section may open with the color the new plan ends on. Pressing it again would turn it
+    // off, so drop that second press; the color carries on through it.
+    const repeatsIn = (events: TimelineEvent[]) =>
+      buildStateSpans(events, { duration }).color.flatMap((s) => (s.repeatedChip && s.source ? [s.source.id] : []));
+    const before = new Set(repeatsIn(existing));
+    const nextRepeat = () => repeatsIn(merged).find((id) => !before.has(id));
+    for (let id = nextRepeat(); id; id = nextRepeat()) merged = merged.filter((ev) => ev.id !== id);
+  }
 
   return {
     events: merged,

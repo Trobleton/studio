@@ -1,6 +1,6 @@
 # Kohada Show Plan Schema (`.kplan.json`)
 
-Kohada Show Studio imports `.kplan.json` files via `src/lib/showPlanImporter.js`.
+Kohada Show Studio imports `.kplan.json` files via `src/lib/showPlanImporter.ts`.
 
 ## Top-Level Structure
 
@@ -41,7 +41,7 @@ Kohada Show Studio imports `.kplan.json` files via `src/lib/showPlanImporter.js`
   "duration": 2.0
 }
 ```
-- `page`: `0..3` (Page 1–4).
+- `page`: from `0`, one per page in the asset (at least `0..3`; the catalog script lists them).
 - `slot`: `0..31` (0–7 `AMBIENT`, 8–15 `BUILD`, 16–23 `DROP`, 24–31 `GROOVE`).
 - `cueName` or `cueId`: resolved automatically against the user's loaded `KohadaShow` `.asset` if provided.
 
@@ -56,7 +56,7 @@ Kohada Show Studio imports `.kplan.json` files via `src/lib/showPlanImporter.js`
   "hitName": "LASER STRIKE"
 }
 ```
-- `page`: `0..3`, `hitIndex`: `0..7`.
+- `page`: as for cues. `hitIndex`: `0..7`.
 - `duration`: hold time in seconds (typically `0.35`–`1.5`).
 
 ### 3. `accent` (Stage Accents)
@@ -64,8 +64,8 @@ Kohada Show Studio imports `.kplan.json` files via `src/lib/showPlanImporter.js`
 { "type": "accent", "time": 47.0, "duration": 1.1, "accent": "strobe" }
 ```
 Valid `accent` values (`accentIndex`):
-- `"white"` (`0`) — **TOGGLE** (House White). Fire again or `release` to turn off!
-- `"blackout"` (`1`) — **TOGGLE** (Blackout). Fire again or `release` to turn off!
+- `"white"` (`0`) — **TOGGLE** (House White). Fire again, or any later `cue`, `hit` or `release` turns it off.
+- `"blackout"` (`1`) — **TOGGLE** (Blackout). Fire again, or any later `cue`, `hit` or `release` turns it off.
 - `"strobe"` (`2`) — **HOLD** (Strobe held for `duration` seconds).
 
 ### 4. `color` (Color Override Chips)
@@ -121,3 +121,9 @@ Valid `speed` values (`speedIndex`): `"0.5x"` (`0`), `"1.0x"` (`1`), `"2.0x"` (`
 { "type": "release", "time": 214.0 }
 ```
 Clears active Color Override, Group Mutes, Accents (White/Blackout), Fade Override, and Speed Override.
+
+### 10. `bpm` (Tempo Change)
+```json
+{ "type": "bpm", "time": 204.5, "bpm": 115 }
+```
+- `bpm`: `40..300`. Only for a song whose tempo changes partway; set the opening tempo in the top-level `bpm`.

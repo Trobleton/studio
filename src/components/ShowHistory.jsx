@@ -63,8 +63,10 @@ export default function ShowHistory({ show, savedShows, onRestore }) {
     if (show.items.length) await api.saveVersion(show, 'Before restore');
     const copy = restoredCopy(version.show);
     await api.saveVersion(copy);
-    await onRestore(copy);
+    // Closed first: with unsaved changes the app asks what to do with them, and that question would
+    // be unreachable behind this dialog.
     setOpen(false);
+    await onRestore(copy);
   }
 
   const baseline = open && version && (version.show.id === show.id ? show :
