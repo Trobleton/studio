@@ -1,0 +1,1772 @@
+{
+  "formatVersion": 1,
+  "showId": "show_1798101971626",
+  "title": "20 - Blood Bag",
+  "showHash": "6081444f643389fb2fdbf69ade8a8903fd75d89e9572f3499cf997a8fb54733b",
+  "exporter": {
+    "name": "Kohada Show Studio sample generator",
+    "version": "1.0.0"
+  },
+  "kohada": {
+    "version": "2.2.0",
+    "assetName": "Troble Hall Band Show",
+    "assetGuid": "e6fae6db3d8f2bf43b697eca22e4da09",
+    "assetSha256": "8828f48bf337604429deb601048c747b16949c7bbe83bcaf5680ee3c0d2600d9",
+    "buildId": null,
+    "idleCueName": "Cue_EndIdle",
+    "houseCueName": "Cue_HouseWarm"
+  },
+  "items": [
+    {
+      "kind": "song",
+      "id": "song_1798101971626",
+      "title": "20 - Blood Bag",
+      "durationMs": 270670,
+      "audio": {
+        "path": "audio/song_1798101971626.wav",
+        "sampleRate": 48000,
+        "sampleCount": null,
+        "channels": null,
+        "sha256": null,
+        "placeholder": true
+      },
+      "bpm": 120,
+      "sections": [
+        {
+          "name": "Intro",
+          "startMs": 0
+        },
+        {
+          "name": "Pre-Chorus",
+          "startMs": 8000
+        },
+        {
+          "name": "Chorus 1",
+          "startMs": 64000
+        },
+        {
+          "name": "Chorus 2",
+          "startMs": 80000
+        },
+        {
+          "name": "Chorus 3",
+          "startMs": 120000
+        },
+        {
+          "name": "Chorus 4",
+          "startMs": 128000
+        },
+        {
+          "name": "Pre-Chorus",
+          "startMs": 160000
+        },
+        {
+          "name": "Breakdown",
+          "startMs": 176000
+        },
+        {
+          "name": "Chorus 5",
+          "startMs": 184000
+        },
+        {
+          "name": "Pre-Chorus",
+          "startMs": 208000
+        },
+        {
+          "name": "Chorus 6",
+          "startMs": 216000
+        },
+        {
+          "name": "Outro",
+          "startMs": 264000
+        }
+      ],
+      "looks": [
+        {
+          "startMs": 0,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_EndIdle",
+            "page": -1,
+            "slot": -1
+          },
+          "cueStartMs": 0,
+          "fadeBeats": 0,
+          "colorIndex": 4,
+          "muteMask": 0,
+          "master": 0.8,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 80,
+          "bpm": 120,
+          "speed": 0.5,
+          "cue": {
+            "name": "K02_RearSilhouette",
+            "page": 0,
+            "slot": 0
+          },
+          "cueStartMs": 80,
+          "fadeBeats": 8,
+          "colorIndex": 4,
+          "muteMask": 0,
+          "master": 0.6535433070866141,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 8000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B01_SplitGate",
+            "page": 0,
+            "slot": 8
+          },
+          "cueStartMs": 8000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 11000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B01_SplitGate",
+            "page": 0,
+            "slot": 8
+          },
+          "cueStartMs": 8000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 14000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B02_RisingRooms",
+            "page": 0,
+            "slot": 9
+          },
+          "cueStartMs": 14000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 20000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B03_SideExchange",
+            "page": 0,
+            "slot": 10
+          },
+          "cueStartMs": 20000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 26000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B04_PrismLadder",
+            "page": 0,
+            "slot": 11
+          },
+          "cueStartMs": 26000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 32000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B05_LaserTrace",
+            "page": 0,
+            "slot": 12
+          },
+          "cueStartMs": 32000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 38000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B06_BrokenCrown",
+            "page": 0,
+            "slot": 13
+          },
+          "cueStartMs": 38000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 44000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B07_LiptoSky",
+            "page": 0,
+            "slot": 14
+          },
+          "cueStartMs": 44000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 50000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "B08_RoomUnfolds",
+            "page": 0,
+            "slot": 15
+          },
+          "cueStartMs": 50000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 53650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "I02_BlueAlcove",
+            "page": 0,
+            "slot": 1
+          },
+          "cueStartMs": 53650,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 61650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D03_ScarletGrid",
+            "page": 0,
+            "slot": 18
+          },
+          "cueStartMs": 61650,
+          "fadeBeats": 0,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 62480,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D03_ScarletGrid",
+            "page": 0,
+            "slot": 18
+          },
+          "cueStartMs": 61650,
+          "fadeBeats": 0,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 64000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 64000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 68000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D04_CyanScissors",
+            "page": 0,
+            "slot": 19
+          },
+          "cueStartMs": 68000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 72000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D08_FullDimension",
+            "page": 0,
+            "slot": 23
+          },
+          "cueStartMs": 72000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 76000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_CrownFlare",
+            "page": 0,
+            "slot": 21
+          },
+          "cueStartMs": 76000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 80000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 80000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 83000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 80000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 85650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_GlacierFan",
+            "page": 0,
+            "slot": 17
+          },
+          "cueStartMs": 85650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 89650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D12_VioletBraid",
+            "page": 1,
+            "slot": 19
+          },
+          "cueStartMs": 89650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 93650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D13_RedLattice",
+            "page": 1,
+            "slot": 20
+          },
+          "cueStartMs": 93650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 97650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D14_SilverShards",
+            "page": 1,
+            "slot": 21
+          },
+          "cueStartMs": 97650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 101650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D16_GoldenAnswer",
+            "page": 1,
+            "slot": 23
+          },
+          "cueStartMs": 101650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 105650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_BrassPendulum",
+            "page": 1,
+            "slot": 18
+          },
+          "cueStartMs": 105650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 109650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D12_VioletBraid",
+            "page": 1,
+            "slot": 19
+          },
+          "cueStartMs": 109650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 112300,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D12_VioletBraid",
+            "page": 1,
+            "slot": 19
+          },
+          "cueStartMs": 109650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 113150,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "K03_SingleShore",
+            "page": 0,
+            "slot": 2
+          },
+          "cueStartMs": 113150,
+          "fadeBeats": 0.5,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 115000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "K03_SingleShore",
+            "page": 0,
+            "slot": 2
+          },
+          "cueStartMs": 113150,
+          "fadeBeats": 0.5,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 120000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 120000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 125000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_GlacierFan",
+            "page": 0,
+            "slot": 17
+          },
+          "cueStartMs": 125000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 128000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 128000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 131000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_GlacierFan",
+            "page": 0,
+            "slot": 17
+          },
+          "cueStartMs": 131000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 135000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D21_VerticalSurge",
+            "page": 2,
+            "slot": 20
+          },
+          "cueStartMs": 135000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 139000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_AmberDetonation",
+            "page": 3,
+            "slot": 16
+          },
+          "cueStartMs": 139000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 143000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "P4_D5_GOLDEN_VAULT",
+            "page": 3,
+            "slot": 20
+          },
+          "cueStartMs": 143000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 147000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "P4_D6_VIOLET_RELAY",
+            "page": 3,
+            "slot": 21
+          },
+          "cueStartMs": 147000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 151000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "P4_D7_ICE_RIBBON",
+            "page": 3,
+            "slot": 22
+          },
+          "cueStartMs": 151000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 155000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_FocusStrike",
+            "page": 2,
+            "slot": 17
+          },
+          "cueStartMs": 155000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 157650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_FocusStrike",
+            "page": 2,
+            "slot": 17
+          },
+          "cueStartMs": 155000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 160000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_B09_CrossTide",
+            "page": 1,
+            "slot": 8
+          },
+          "cueStartMs": 160000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 163000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_B09_CrossTide",
+            "page": 1,
+            "slot": 8
+          },
+          "cueStartMs": 160000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 166100,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D19_HydraulicWash",
+            "page": 2,
+            "slot": 18
+          },
+          "cueStartMs": 166100,
+          "fadeBeats": 0,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 170300,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D19_HydraulicWash",
+            "page": 2,
+            "slot": 18
+          },
+          "cueStartMs": 166100,
+          "fadeBeats": 0,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 172100,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_TurbineSpool",
+            "page": 1,
+            "slot": 9
+          },
+          "cueStartMs": 172100,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 173650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_TurbineSpool",
+            "page": 1,
+            "slot": 9
+          },
+          "cueStartMs": 172100,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 174480,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_TurbineSpool",
+            "page": 1,
+            "slot": 9
+          },
+          "cueStartMs": 172100,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 175625,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_TurbineSpool",
+            "page": 1,
+            "slot": 9
+          },
+          "cueStartMs": 172100,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": true
+        },
+        {
+          "startMs": 175920,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_TurbineSpool",
+            "page": 1,
+            "slot": 9
+          },
+          "cueStartMs": 172100,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 176000,
+          "bpm": 120,
+          "speed": 0.5,
+          "cue": {
+            "name": "N_PrismRatchet",
+            "page": 2,
+            "slot": 19
+          },
+          "cueStartMs": 176000,
+          "fadeBeats": 0,
+          "colorIndex": 0,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 176250,
+          "bpm": 120,
+          "speed": 0.5,
+          "cue": {
+            "name": "N_PrismRatchet",
+            "page": 2,
+            "slot": 19
+          },
+          "cueStartMs": 176000,
+          "fadeBeats": 0,
+          "colorIndex": 0,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 181750,
+          "bpm": 120,
+          "speed": 0.5,
+          "cue": {
+            "name": "D21_VerticalSurge",
+            "page": 2,
+            "slot": 20
+          },
+          "cueStartMs": 181750,
+          "fadeBeats": 0,
+          "colorIndex": 0,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 184000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 184000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 186350,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 184000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 187150,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "I04_GoldCanopy",
+            "page": 0,
+            "slot": 3
+          },
+          "cueStartMs": 187150,
+          "fadeBeats": 0.5,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 189650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_GlacierFan",
+            "page": 0,
+            "slot": 17
+          },
+          "cueStartMs": 189650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 193650,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D08_FullDimension",
+            "page": 0,
+            "slot": 23
+          },
+          "cueStartMs": 193650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 194350,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D08_FullDimension",
+            "page": 0,
+            "slot": 23
+          },
+          "cueStartMs": 193650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 197000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D08_FullDimension",
+            "page": 0,
+            "slot": 23
+          },
+          "cueStartMs": 193650,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 197800,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_BrassPendulum",
+            "page": 1,
+            "slot": 18
+          },
+          "cueStartMs": 197800,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 201800,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_HorizonBlades",
+            "page": 2,
+            "slot": 23
+          },
+          "cueStartMs": 201800,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 208000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_B11_SplitPendulum",
+            "page": 1,
+            "slot": 10
+          },
+          "cueStartMs": 208000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 214480,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_B11_SplitPendulum",
+            "page": 1,
+            "slot": 10
+          },
+          "cueStartMs": 208000,
+          "fadeBeats": 0.5,
+          "colorIndex": 2,
+          "muteMask": 0,
+          "master": 0.9212598425196851,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 216000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 216000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 220000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D13_RedLattice",
+            "page": 1,
+            "slot": 20
+          },
+          "cueStartMs": 220000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 224000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D14_SilverShards",
+            "page": 1,
+            "slot": 21
+          },
+          "cueStartMs": 224000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 228000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "Cue_D16_GoldenAnswer",
+            "page": 1,
+            "slot": 23
+          },
+          "cueStartMs": 228000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 232000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D17_Monolith",
+            "page": 2,
+            "slot": 16
+          },
+          "cueStartMs": 232000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 236000,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "P4_D5_GOLDEN_VAULT",
+            "page": 3,
+            "slot": 20
+          },
+          "cueStartMs": 236000,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 240250,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_GlacierFan",
+            "page": 0,
+            "slot": 17
+          },
+          "cueStartMs": 240250,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 244250,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D21_VerticalSurge",
+            "page": 2,
+            "slot": 20
+          },
+          "cueStartMs": 244250,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 248250,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_AmberDetonation",
+            "page": 3,
+            "slot": 16
+          },
+          "cueStartMs": 248250,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 252250,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "P4_D5_GOLDEN_VAULT",
+            "page": 3,
+            "slot": 20
+          },
+          "cueStartMs": 252250,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 256250,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "D01_GoldFracture",
+            "page": 0,
+            "slot": 16
+          },
+          "cueStartMs": 256250,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 260250,
+          "bpm": 120,
+          "speed": 1,
+          "cue": {
+            "name": "N_GlacierFan",
+            "page": 0,
+            "slot": 17
+          },
+          "cueStartMs": 260250,
+          "fadeBeats": 0,
+          "colorIndex": 9,
+          "muteMask": 0,
+          "master": 1,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 263000,
+          "bpm": 120,
+          "speed": 0.5,
+          "cue": {
+            "name": "K06_FreshFrame",
+            "page": 0,
+            "slot": 4
+          },
+          "cueStartMs": 263000,
+          "fadeBeats": 8,
+          "colorIndex": 5,
+          "muteMask": 0,
+          "master": 0.5511811023622047,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        },
+        {
+          "startMs": 268336,
+          "bpm": 120,
+          "speed": 0.5,
+          "cue": {
+            "name": "K06_FreshFrame",
+            "page": 0,
+            "slot": 4
+          },
+          "cueStartMs": 263000,
+          "fadeBeats": 8,
+          "colorIndex": 5,
+          "muteMask": 0,
+          "master": 0,
+          "white": false,
+          "whiteStartMs": -1,
+          "blackout": false
+        }
+      ],
+      "hits": [
+        {
+          "startMs": 11000,
+          "releaseMs": 11630,
+          "endMs": 12130,
+          "name": "H02_IceCross",
+          "page": 0,
+          "hitIndex": 1,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 61650,
+          "releaseMs": 62280,
+          "endMs": 62780,
+          "name": "H01_WarmImpact",
+          "page": 0,
+          "hitIndex": 0,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 64000,
+          "releaseMs": 64650,
+          "endMs": 65150,
+          "name": "H03_RedRoof",
+          "page": 0,
+          "hitIndex": 2,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 80000,
+          "releaseMs": 80650,
+          "endMs": 81150,
+          "name": "H04_LaserStrike",
+          "page": 0,
+          "hitIndex": 3,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 83000,
+          "releaseMs": 83630,
+          "endMs": 84130,
+          "name": "H07_SplitWhite",
+          "page": 0,
+          "hitIndex": 6,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 85650,
+          "releaseMs": 86280,
+          "endMs": 86780,
+          "name": "H05_FloorCrown",
+          "page": 0,
+          "hitIndex": 4,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 112300,
+          "releaseMs": 112930,
+          "endMs": 113150,
+          "name": "H08_FinalAperture",
+          "page": 0,
+          "hitIndex": 7,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 115000,
+          "releaseMs": 115630,
+          "endMs": 116130,
+          "name": "H06_SideReveal",
+          "page": 0,
+          "hitIndex": 5,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 120000,
+          "releaseMs": 120650,
+          "endMs": 121150,
+          "name": "Cue_H09_WarmAudience",
+          "page": 1,
+          "hitIndex": 0,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 125000,
+          "releaseMs": 125630,
+          "endMs": 126130,
+          "name": "Cue_H10_IceRoof",
+          "page": 1,
+          "hitIndex": 1,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 128000,
+          "releaseMs": 128650,
+          "endMs": 129150,
+          "name": "Cue_H11_SilverFocus",
+          "page": 1,
+          "hitIndex": 2,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 131000,
+          "releaseMs": 131630,
+          "endMs": 132130,
+          "name": "Cue_H12_RedCross",
+          "page": 1,
+          "hitIndex": 3,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 157650,
+          "releaseMs": 158280,
+          "endMs": 158780,
+          "name": "Cue_H13_CyanFlood",
+          "page": 1,
+          "hitIndex": 4,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 163000,
+          "releaseMs": 163630,
+          "endMs": 164130,
+          "name": "Cue_H15_WingSnap",
+          "page": 1,
+          "hitIndex": 6,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 166100,
+          "releaseMs": 166730,
+          "endMs": 167230,
+          "name": "Cue_H14_AmberLip",
+          "page": 1,
+          "hitIndex": 5,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 170300,
+          "releaseMs": 170930,
+          "endMs": 171430,
+          "name": "Cue_H16_FinalWhite",
+          "page": 1,
+          "hitIndex": 7,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 173650,
+          "releaseMs": 174280,
+          "endMs": 174780,
+          "name": "H17_WhiteStamp",
+          "page": 2,
+          "hitIndex": 0,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 176000,
+          "releaseMs": 176800,
+          "endMs": 177300,
+          "name": "H18_LaserStamp",
+          "page": 2,
+          "hitIndex": 1,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 181750,
+          "releaseMs": 182380,
+          "endMs": 182880,
+          "name": "H19_AmberAudience",
+          "page": 2,
+          "hitIndex": 2,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 184000,
+          "releaseMs": 184650,
+          "endMs": 185150,
+          "name": "H20_AxisStamp",
+          "page": 2,
+          "hitIndex": 3,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 186350,
+          "releaseMs": 186980,
+          "endMs": 187150,
+          "name": "H22_CrossCut",
+          "page": 2,
+          "hitIndex": 5,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 189650,
+          "releaseMs": 190280,
+          "endMs": 190780,
+          "name": "H21_CobaltBloom",
+          "page": 2,
+          "hitIndex": 4,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 194350,
+          "releaseMs": 194980,
+          "endMs": 195480,
+          "name": "H23_WallStamp",
+          "page": 2,
+          "hitIndex": 6,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 197000,
+          "releaseMs": 197630,
+          "endMs": 197800,
+          "name": "H24_NegativePrint",
+          "page": 2,
+          "hitIndex": 7,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        },
+        {
+          "startMs": 216000,
+          "releaseMs": 216650,
+          "endMs": 217150,
+          "name": "Cue_H25_LaserSwipe",
+          "page": 3,
+          "hitIndex": 0,
+          "freezeOnRelease": true,
+          "tailMs": 500
+        },
+        {
+          "startMs": 240250,
+          "releaseMs": 240880,
+          "endMs": 241380,
+          "name": "N_TideSlam",
+          "page": 3,
+          "hitIndex": 1,
+          "freezeOnRelease": false,
+          "tailMs": 500
+        }
+      ],
+      "strobes": [
+        {
+          "startMs": 62480,
+          "endMs": 63880
+        },
+        {
+          "startMs": 174480,
+          "endMs": 175880
+        },
+        {
+          "startMs": 176250,
+          "endMs": 178050
+        },
+        {
+          "startMs": 214480,
+          "endMs": 215880
+        }
+      ]
+    }
+  ]
+}

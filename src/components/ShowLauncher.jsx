@@ -14,6 +14,12 @@ import {
   Plus,
   Volume2,
   VolumeX,
+  FolderOpen,
+  FolderSearch,
+  FolderX,
+  Package,
+  Send,
+  Inbox,
 } from 'lucide-react';
 import { midiEngine } from '../lib/kohadaMidi';
 import ShowReadiness from './ShowReadiness';
@@ -45,8 +51,15 @@ export default function ShowLauncher({
   onDeleteShow,
   onExportKShow,
   onExportMidi,
+  onExportBundle,
   onNewShow,
   onImportKShow,
+  missingProjects = [],
+  onOpenProject,
+  onLocateProject,
+  onForgetProject,
+  onOpenShared,
+  onSendProject,
 }) {
   const [checking, setChecking] = React.useState(null);
   const currentSection = activeShow?.sections?.find(
@@ -71,6 +84,20 @@ export default function ShowLauncher({
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
+          {onOpenProject && (
+            <button className="btn" onClick={onOpenProject} data-testid="open-project"
+              title="Open a project folder (also how a moved project is reopened)">
+              <FolderOpen size={14} />
+              Open Project…
+            </button>
+          )}
+          {onOpenShared && (
+            <button className="btn" onClick={onOpenShared} data-testid="open-shared"
+              title="Open a .kproject or .ksong file someone sent you">
+              <Inbox size={14} />
+              Open Shared File…
+            </button>
+          )}
           <button className="btn" onClick={onImportKShow}>
             <Download size={14} />
             Import .kshow
@@ -202,6 +229,34 @@ export default function ShowLauncher({
         </div>
       </div>
 
+      {missingProjects.length > 0 && (
+        <div data-testid="missing-projects" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {missingProjects.map((m) => (
+            <div key={m.id} data-testid="missing-project" style={{ display: 'flex', alignItems: 'center', gap: 10,
+              padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(245,158,11,0.45)',
+              background: 'rgba(245,158,11,0.08)' }}>
+              <FolderX size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#fde68a' }}>
+                  {m.title || 'Project'} · project folder not found
+                </div>
+                <div style={{ fontSize: 11.5, color: '#94a3b8', overflowWrap: 'anywhere' }}>
+                  {m.projectDir} · {m.projectProblem}
+                </div>
+              </div>
+              <button className="btn btn-sm" onClick={() => onLocateProject(m)}
+                title="Pick the folder this project was moved to">
+                <FolderSearch size={13} /> Locate…
+              </button>
+              <button className="btn btn-sm" onClick={() => onForgetProject(m)}
+                title="Remove from this list (nothing on disk is deleted)">
+                Forget
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Saved Shows Grid */}
       {shows.length === 0 ? (
         <div
@@ -230,7 +285,8 @@ export default function ShowLauncher({
           {shows.map((s) => {
             const isActive = activeShow?.id === s.id;
             return (
-              <div key={s.id} className={`show-card ${isActive ? 'active-show' : ''}`}>
+              <div key={s.projectDir || s.id} className={`show-card ${isActive ? 'active-show' : ''}`}
+                data-testid="show-card" data-project-dir={s.projectDir || ''}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <div style={{ minWidth: 0 }}>
                     <div
@@ -256,6 +312,19 @@ export default function ShowLauncher({
                       }}
                     >
                       {s.audioName || 'No audio linked'}
+                    </div>
+                    <div
+                      title={s.projectDir || 'Saved in the old library. Open it and press Ctrl+S to give it a project folder.'}
+                      style={{
+                        fontSize: 10.5,
+                        color: s.projectDir ? '#7dd3fc' : '#64748b',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        marginTop: 2,
+                      }}
+                    >
+                      {s.projectDir ? `Project: ${s.projectDir}` : 'Library show (no project folder yet)'}
                     </div>
                   </div>
                   <span
@@ -313,15 +382,37 @@ export default function ShowLauncher({
                   <button className="btn btn-icon" onClick={() => onEditShow(s)} title="Edit in Timeline">
                     <Edit3 size={14} />
                   </button>
+                  {onSendProject && (
+                    <button className="btn btn-icon" onClick={() => onSendProject(s)} data-testid="send-project"
+                      title="Send this project to someone (.kproject)">
+                      <Send size={14} />
+                    </button>
+                  )}
+                  {onExportBundle && (
+                    <button
+                      className="btn btn-icon"
+                      onClick={() => onExportBundle(s)}
+                      title="Export Show Bundle (.kshowbundle) for Unity"
+                    >
+                      <Package size={14} />
+                    </button>
+                  )}
                   <button className="btn btn-icon" onClick={() => onExportMidi(s)} title="Export Standard MIDI (.mid)">
                     <FileAudio size={14} />
                   </button>
                   <button className="btn btn-icon" onClick={() => onExportKShow(s)} title="Export Show File (.kshow.json)">
                     <Download size={14} />
                   </button>
-                  <button className="btn btn-icon btn-danger" onClick={() => onDeleteShow(s.id)} title="Delete Show">
-                    <Trash2 size={14} />
-                  </button>
+                  {s.projectDir && onForgetProject ? (
+                    <button className="btn btn-icon" onClick={() => onForgetProject(s)}
+                      title="Remove from this list (the project folder and its files stay on disk)">
+                      <FolderX size={14} />
+                    </button>
+                  ) : (
+                    <button className="btn btn-icon btn-danger" onClick={() => onDeleteShow(s.id)} title="Delete Show">
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
             );

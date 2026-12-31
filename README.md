@@ -41,6 +41,77 @@ Or double-click **`Launch Kohada Show Studio.bat`** after installing dependencie
 
 ---
 
+## Downloading a YouTube Music Playlist
+
+In the **Show Designer** panel (left dock of the Timeline Editor), click **Download Playlist…**, paste a `music.youtube.com` playlist or album link, pick a folder, and press **Download**.
+
+- Every track is saved as an MP3 named by its playlist position — `01 - Title.mp3`, `02 - Title.mp3`, … — so the folder sorts in playlist order (3 digits for playlists of 100+ tracks).
+- Accepted links: `https://music.youtube.com/playlist?list=…` (including album `OLAK5uy_…` lists), `https://music.youtube.com/watch?v=…&list=…` (the whole playlist is downloaded, not the single song) and album page addresses (`/browse/MPREb_…`). The playlist must be public or unlisted.
+- Running it again on the same folder only fetches what is missing. If the playlist was reordered, earlier downloads are renamed to their new position instead of being downloaded twice (tracked in a small `.kohada-playlist.json` file in that folder). Files of tracks removed from the playlist are left alone.
+- Unavailable, private, region-locked or age-restricted tracks are skipped and listed with the reason at the end; the other tracks keep their real playlist numbers.
+- Closing the dialog does not stop a download: the button shows its progress, and a notification appears when it finishes. **Cancel download** (or closing the app) stops it and removes partial files.
+
+**No manual setup:** the first download fetches [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest) (~24 MB) and [ffmpeg](https://github.com/yt-dlp/FFmpeg-Builds/releases/latest) (~95 MB) into the app's per-user data folder (`%APPDATA%\kohadashowstudio\tools` when run from source; the exact path is in the **Update yt-dlp** tooltip), verifying their published SHA-256 checksums. Copies already on `PATH` are used if present. yt-dlp also needs a JavaScript runtime for YouTube; the app uses its own bundled Electron/Node for that. If a download starts failing after YouTube changes something, use **Update yt-dlp** in the dialog. Set the `KOHADA_TOOLS_DIR` environment variable to keep the tools somewhere else.
+
+Unit tests for the downloader logic: `node --test`.
+
+---
+
+## Project Folders
+
+A show is saved as a **project folder**: one folder that holds the show file and every audio file it uses, so it can be moved, backed up or handed to another tool as a unit.
+
+- **Save** (Ctrl+S, or the Save button in the left rail) writes the project. A show that has no project folder yet (new, imported, restored from history, or from the old library) asks where to put it first.
+- **Save As** (Ctrl+Shift+S, the button under Save) chooses or creates a folder. Saving an existing project to another folder copies its audio along and makes it a separate project.
+- **Open Project…** (File menu, or the button on the Saved Shows page) opens a project folder or its `show.kshow.json`. This is also how a project that was moved or renamed is reopened.
+- With a project open, **Add Song** / drag-and-drop / plan import copy the audio file into the project's `audio` folder. A file that is already inside the project folder is used where it is. An existing file is never overwritten: an identical one is reused, a different one with the same name is kept and the new one is named `Name (2).mp3`.
+- **File → Collect Files into Project…** copies audio that is still outside the folder (it lists the files and total size first, and reports anything missing per song). It is also offered when such a show is saved.
+- Browse dialogs start in the project folder, exports start in `<project>/exports`, and **Download Playlist** defaults to `<project>/audio`.
+- A dot before the show name in the title bar (and on the Save button) means there are unsaved changes; closing the window, opening another show or starting a new one asks first.
+- Shows saved by older versions (`shows/*.kshow.json`) still list, open and play. Saving one puts it in a project folder; the old file is left in place and hidden from the list while that project is known.
+- Version history (autosave drafts and named checkpoints) is separate from saving and stays on this computer; it is not part of the project folder.
+
+### Folder layout and file format (interface for other tools)
+
+```
+<ProjectFolder>/
+  show.kshow.json   the project file (fixed name, UTF-8 JSON)
+  audio/            audio files used by the show
+  exports/          reserved for export output; created on demand, never read by the app
+  palette/          only in a project received from someone: the names and preview pictures of their light palette
+```
+
+`show.kshow.json` is the show object the app has always written, plus:
+
+| Field | Meaning |
+| --- | --- |
+| `projectFormat` | Schema version, integer, currently `1`. A file with a higher number is refused. |
+| `items[]` | The one run order: songs (`kind: "song"`) and breaks (`kind: "break"`) in play order. `items[].id` is permanent: it never changes on rename, reorder, save, Save As, collect, load or replace-audio. |
+| `items[].audioPath` | Song audio. Inside the project: path **relative to the project folder, forward slashes**, e.g. `"audio/01 - The Warning.mp3"` (never `..`, never a drive letter). Audio not yet collected stays an absolute path (`"D:\\music\\x.mp3"`) and is "external". Two songs may reference the same file. |
+| `audioPath` (top level) | Legacy mirror of the active song's audio; same path rules. Ignore it when `items` is non-empty. |
+| `items[].events[].time` | Cue times in seconds from the start of the decoded audio file. |
+| `items[].cuesNeedReview` | `true` after the song's audio was replaced and until the user marks its cues reviewed; absent otherwise. |
+| `audioFiles` | Table keyed by the relative path of every referenced audio file that is inside the project and present on disk: `{ "sha256": hex, "bytes": int, "duration": seconds or null, "sampleRate": Hz or null, "channels": int or null }`. Rewritten on every save from the files themselves (hash/size re-read when a file's size or modified time changes). `duration` is the decoded duration of the song(s) using the file. `sampleRate`/`channels` come from ffprobe when the app's managed ffmpeg is installed, otherwise from the file header for WAV, MP3, FLAC, Ogg Vorbis and Ogg Opus; other formats (M4A/AAC, WebM) are `null`. |
+| `shared` | Only after something was received from someone: which version of each song it started from, so a later import can tell who changed what. Other tools can ignore it. |
+
+The file never contains the project folder's own location. It is written to a temporary file and renamed, and audio is copied under a temporary name (`*.part-xxxxxxxx`) and renamed when complete, so a referenced name is always a complete file. The app never deletes or renames audio files in a project.
+
+Known project folders are remembered in `config.json` under `projects` (`[{ dir, id, title, updatedAt }]`); a folder that is no longer there is shown on the Saved Shows page with **Locate…** and **Forget**.
+
+## Working with Other People
+
+Everything travels as one file you send however you like (chat, USB stick, shared drive). There are no accounts and nothing is uploaded by the app. The other person needs Kohada Show Studio too (`npm run pack:portable` makes a single `.exe` in `release/`).
+
+- **Hand off a whole project:** **Send Project** (under the run order) makes a `.kproject` file. The other person chooses **Open Shared**, picks the file and a place for it, and gets their own copy.
+- **Let someone edit one song:** the paper-plane button on a song makes a `.ksong` file. They open it, edit, save, and send it back the same way.
+- **Bring edits back:** open your show, then **Open Shared** (or drop the file on the window). You see what they changed in each song and choose **Replace mine**, **Keep both** or **Leave out**. If you both edited a song it says so and suggests keeping both. The run order and breaks are never changed by an import.
+- **Changed your mind:** **Undo** on the message or Ctrl+Z. A checkpoint named "Before importing …" is also kept in Show history. Nothing is written to the project until you save.
+- **Without the audio:** untick the audio when sending to keep the file small. The other person points **File → Find Missing Audio…** at a folder with their copy of the song. Files are recognised by content first, then by name; a different recording is flagged so the cues get checked.
+
+Both files are zips holding `kohada-package.json` (format version, shows/songs, checksums), `audio/` and `palette/`. A file from a newer version is refused with a request to update. They are for people; the venue still gets the `.kshowbundle` from **Export Show**.
+
+---
+
 ## Connecting to Kohada LX
 
 ### 1. Create a Virtual MIDI Port

@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kohada Show Studio bundle v1",
+  "description": "Also accepts explicitly marked documentation fixtures. A production reader must reject placeholder audio. See SPEC.md for cross-field checks.",
+  "type": "object",
+  "required": ["formatVersion", "showId", "title", "showHash", "exporter", "kohada", "items"],
+  "properties": {
+    "formatVersion": { "const": 1 },
+    "showId": { "$ref": "#/$defs/id" },
+    "title": { "$ref": "#/$defs/text" },
+    "showHash": { "$ref": "#/$defs/hash" },
+    "exporter": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text" },
+        "version": { "$ref": "#/$defs/text" }
+      }
+    },
+    "kohada": {
+      "type": "object",
+      "required": ["version", "assetName", "assetGuid", "assetSha256", "buildId", "idleCueName", "houseCueName"],
+      "properties": {
+        "version": { "$ref": "#/$defs/text" },
+        "assetName": { "$ref": "#/$defs/text" },
+        "assetGuid": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "assetSha256": { "$ref": "#/$defs/hash" },
+        "buildId": { "type": ["integer", "null"], "minimum": -2147483648, "maximum": 2147483647 },
+        "idleCueName": { "$ref": "#/$defs/text" },
+        "houseCueName": { "$ref": "#/$defs/text" }
+      }
+    },
+    "items": {
+      "type": "array", "minItems": 1,
+      "items": { "oneOf": [{ "$ref": "#/$defs/song" }, { "$ref": "#/$defs/break" }] }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "ms": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "positive": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "bpm": { "type": "number", "minimum": 40, "maximum": 300 },
+    "page": { "type": "integer", "minimum": 0, "maximum": 4 },
+    "item": {
+      "type": "object",
+      "required": ["kind", "id", "title", "durationMs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/text" },
+        "durationMs": { "$ref": "#/$defs/positive" }
+      }
+    },
+    "break": {
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/item" }],
+      "required": ["waitForGo", "lightingMode"],
+      "properties": {
+        "kind": { "const": "break" },
+        "waitForGo": { "type": "boolean" },
+        "lightingMode": { "enum": ["release", "blackout", "ambient", "keep"] },
+        "ambientCue": { "$ref": "#/$defs/tile" }
+      },
+      "if": { "properties": { "lightingMode": { "const": "ambient" } } },
+      "then": { "required": ["ambientCue"] }
+    },
+    "song": {
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/item" }],
+      "required": ["audio", "bpm", "sections", "looks", "hits", "strobes"],
+      "properties": {
+        "kind": { "const": "song" },
+        "audio": { "$ref": "#/$defs/audio" },
+        "bpm": { "$ref": "#/$defs/bpm" },
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/section" } },
+        "looks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/look" } },
+        "hits": { "type": "array", "items": { "$ref": "#/$defs/hit" } },
+        "strobes": { "type": "array", "items": { "$ref": "#/$defs/interval" } }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "required": ["path", "sampleRate", "sampleCount", "channels", "sha256"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^audio/[A-Za-z0-9_-]+\\.wav$" },
+        "sampleRate": { "const": 48000 }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "placeholder": { "const": false },
+            "sampleCount": { "$ref": "#/$defs/positive" },
+            "channels": { "enum": [1, 2] },
+            "sha256": { "$ref": "#/$defs/hash" }
+          }
+        },
+        {
+          "required": ["placeholder"],
+          "properties": {
+            "placeholder": { "const": true },
+            "sampleCount": { "type": "null" },
+            "channels": { "type": "null" },
+            "sha256": { "type": "null" }
+          }
+        }
+      ]
+    },
+    "section": {
+      "type": "object",
+      "required": ["startMs", "name"],
+      "properties": { "startMs": { "$ref": "#/$defs/ms" }, "name": { "$ref": "#/$defs/text" } }
+    },
+    "tile": {
+      "type": "object",
+      "required": ["name", "page", "slot"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text" },
+        "page": { "$ref": "#/$defs/page" },
+        "slot": { "type": "integer", "minimum": 0, "maximum": 31 }
+      }
+    },
+    "look": {
+      "type": "object",
+      "required": ["startMs", "bpm", "speed", "cue", "cueStartMs", "fadeBeats", "colorIndex", "muteMask", "master", "white", "whiteStartMs", "blackout"],
+      "properties": {
+        "startMs": { "$ref": "#/$defs/ms" },
+        "bpm": { "$ref": "#/$defs/bpm" },
+        "speed": { "enum": [0.5, 1, 2] },
+        "cue": {
+          "oneOf": [
+            { "$ref": "#/$defs/tile" },
+            {
+              "type": "object", "required": ["name", "page", "slot"],
+              "properties": { "name": { "$ref": "#/$defs/text" }, "page": { "const": -1 }, "slot": { "const": -1 } }
+            }
+          ]
+        },
+        "cueStartMs": { "$ref": "#/$defs/ms" },
+        "fadeBeats": { "enum": [-1, 0, 0.5, 8] },
+        "colorIndex": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "muteMask": { "type": "integer", "minimum": 0, "maximum": 15 },
+        "master": { "type": "number", "minimum": 0, "maximum": 1 },
+        "white": { "type": "boolean" },
+        "whiteStartMs": { "type": "integer", "minimum": -1, "maximum": 2147483647 },
+        "blackout": { "type": "boolean" }
+      },
+      "if": { "properties": { "white": { "const": true } } },
+      "then": { "properties": { "whiteStartMs": { "$ref": "#/$defs/ms" }, "blackout": { "const": false } } },
+      "else": { "properties": { "whiteStartMs": { "const": -1 } } }
+    },
+    "interval": {
+      "type": "object",
+      "required": ["startMs", "endMs"],
+      "properties": { "startMs": { "$ref": "#/$defs/ms" }, "endMs": { "$ref": "#/$defs/positive" } }
+    },
+    "hit": {
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/interval" }],
+      "required": ["name", "page", "hitIndex", "releaseMs", "tailMs", "freezeOnRelease"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text" },
+        "page": { "$ref": "#/$defs/page" },
+        "hitIndex": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "releaseMs": { "$ref": "#/$defs/positive" },
+        "tailMs": { "type": "integer", "minimum": 0, "maximum": 1500 },
+        "freezeOnRelease": { "type": "boolean" }
+      }
+    }
+  }
+}

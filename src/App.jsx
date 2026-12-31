@@ -13,6 +13,14 @@ import {
   FolderOpen,
   ListMusic,
   Layers,
+  SaveAll,
+  FolderInput,
+  FolderSearch,
+  Replace,
+  Package,
+  Send,
+  Inbox,
+  FileSearch,
 } from 'lucide-react';
 import LightPalette from './components/LightPalette';
 import TimelineEditor from './components/TimelineEditor';
@@ -20,6 +28,7 @@ import { rehearsalWindow } from './lib/showReadiness.mjs';
 import ShowLauncher from './components/ShowLauncher';
 import MidiSetupView from './components/MidiSetupView';
 import { ShowPanel, BreakEditorPanel } from './components/ShowStrip';
+import ExportBundleDialog from './components/ExportBundleDialog';
 import ShowHistory from './components/ShowHistory';
 import TitleBar from './components/TitleBar';
 import { Toaster } from './components/ui/sonner';
@@ -27,6 +36,7 @@ import { toast } from 'sonner';
 import { BorderBeam } from './components/magicui/border-beam';
 import ResizeHandle, { usePersistedSize } from './components/ResizeHandle';
 import { midiEngine, COLOR_CHIPS } from './lib/kohadaMidi';
+import { computePlaybackStateAt } from './lib/playbackState';
 import { analyzeAudioBuffer } from './lib/audioAnalyzer';
 import { buildMidiFileBytes } from './lib/midiExporter';
 import { computeCueTransitions, sortShowEvents, migrateFadeEventsToCues } from './lib/transitionMath';
@@ -34,6 +44,9 @@ import { parseShowPlan } from './lib/showPlanImporter';
 import { generateMetalShowPlan } from './lib/metalShowPlanner';
 import { expandMetalMacro } from './lib/metalMacros';
 import { UI_THEMES, loadSavedUiThemeId, applyUiTheme } from './lib/uiThemes';
+import { useProjectSession } from './lib/useProjectSession';
+import { applyPathMap, splitProject } from './lib/projectSession';
+import { isSharedFile, useShare } from './lib/useShare';
 
 function createEmptyShow() {
   return {
@@ -144,6 +157,7 @@ export default function App() {
   const [uiThemeId, setUiThemeId] = useState(loadSavedUiThemeId);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showFileMenu, setShowFileMenu] = useState(false);
+  const [exportBundleShow, setExportBundleShow] = useState(null);
 
   const toggleLeftDockTab = useCallback(
     (targetTab) => {
@@ -267,6 +281,8 @@ export default function App() {
   const sendGoRef = useRef(sendGoAfterTile);
   const rehearsalRef = useRef(null);
   const isPlayingShowRef = useRef(false);
+  const isScrubbingRef = useRef(false);
+  const resumeAfterScrubRef = useRef(false);
 
   useEffect(() => {
     showRef.current = show;
@@ -342,6 +358,29 @@ export default function App() {
     }
   }, []);
 
+  // Project folders: save / save as / unsaved changes / collect files (see lib/useProjectSession)
+  const [missingProjects, setMissingProjects] = useState([]);
+  const refreshLibrary = useCallback(async () => {
+    const list = (await window.kohadaAPI.listShows()) || [];
+    const normalized = list.filter((s) => !s.projectMissing).map(normalizeShow);
+    setSavedShows(normalized);
+    setMissingProjects(list.filter((s) => s.projectMissing));
+    return normalized;
+  }, []);
+  const project = useProjectSession({
+    show,
+    showRef,
+    setShow,
+    refreshLibrary,
+    notify: showToast,
+    onPathsRemapped: (map) => {
+      undoStackRef.current = undoStackRef.current.map((snap) => applyPathMap(snap, map));
+      redoStackRef.current = redoStackRef.current.map((snap) => applyPathMap(snap, map));
+      const loaded = audioRef.current;
+      if (loaded?.path) loaded.path = applyPathMap({ audioPath: loaded.path }, map).audioPath;
+    },
+  });
+
   // Initialize MIDI, default KohadaShow asset, config, and saved shows
   useEffect(() => {
     let unsubPorts = () => {};
@@ -376,9 +415,7 @@ export default function App() {
         const loaded = parsed || createFallbackKohadaShow();
         setKohadaShow(loaded);
         midiEngine.setPageCount(loaded.pages?.length || 4);
-        const list = await api.listShows();
-        const normalized = (list || []).map(normalizeShow);
-        setSavedShows(normalized);
+        const normalized = await refreshLibrary();
 
         // Auto-open the last edited show (or most recently updated saved show)
         if (normalized.length > 0) {
@@ -387,9 +424,11 @@ export default function App() {
             lastId = localStorage.getItem('kohada_last_show_id') || '';
           } catch {}
           const byRecent = [...normalized].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-          const initialShow = byRecent.find((s) => s.id === lastId) || byRecent[0];
+          const initialEntry = byRecent.find((s) => s.id === lastId) || byRecent[0];
+          const initialShow = initialEntry ? splitProject(initialEntry).show : null;
           if (initialShow) {
             setShow(initialShow);
+            project.attach(initialShow, splitProject(initialEntry).projectDir);
             const activeItem =
               (initialShow.items || []).find((i) => i.id === initialShow.activeItemId) ||
               (initialShow.items || []).find((i) => i.kind === 'song');
@@ -410,12 +449,12 @@ export default function App() {
 
   // Remember last edited show ID so we reopen it automatically on next launch
   useEffect(() => {
-    if (show?.id && show.items?.length > 0) {
+    if (show?.id && (show.items?.length > 0 || project.projectDir)) {
       try {
         localStorage.setItem('kohada_last_show_id', show.id);
       } catch {}
     }
-  }, [show?.id, show?.items?.length]);
+  }, [show?.id, show?.items?.length, project.projectDir]);
 
   // Stop audio & break timers
   const stopAudioInternal = useCallback((resetTime = false, stopWholeShow = false) => {
@@ -569,19 +608,27 @@ export default function App() {
       let cursor = 0;
       firedEventIdsRef.current.clear();
       preFiredCueFadeIdsRef.current.clear();
-      let initialFxFade = 3;
       for (const ev of events) {
         if (ev.time >= clampedOffset - 0.02) break;
         cursor++;
         firedEventIdsRef.current.add(ev.id);
-        if (ev.type === 'fade') initialFxFade = ev.fadeIndex ?? 3;
-        else if (ev.type === 'release') initialFxFade = 3;
       }
-      activeFxFadeRef.current = initialFxFade;
-      // Sync Kohada LX modal fade state when starting playback mid-song
-      midiEngine.ensureFade(initialFxFade);
 
+      // Reset Kohada LX to defaults (Release All) and restore persistent state at playhead
+      const restoredState = computePlaybackStateAt(events, clampedOffset - 0.02);
+      activeFxFadeRef.current = restoredState.fadeIndex;
       playOffsetRef.current = clampedOffset;
+      setIsPlaying(true);
+      notifyPlayhead(clampedOffset);
+
+      const restoreDelayMs = midiEngine.restorePlaybackState(restoredState, {
+        sendGoAfterTile: sendGoRef.current,
+      });
+      if (restoreDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, restoreDelayMs));
+        if (playbackIdRef.current !== playbackId || audioRef.current !== audio) return;
+      }
+
       playStartCtxTimeRef.current = ctx.currentTime;
       sourceNodeRef.current = src;
 
@@ -598,9 +645,7 @@ export default function App() {
       const { end } = rehearsalWindow(rehearsalRef.current, activeSongRef.current?.id, buf.duration);
       if (finalExcerpt) src.start(0, clampedOffset, Math.max(0, end - clampedOffset));
       else src.start(0, clampedOffset);
-      setIsPlaying(true);
       lastUiTimeSyncRef.current = performance.now();
-      notifyPlayhead(clampedOffset);
 
       const tick = () => {
         if (!sourceNodeRef.current || !audioCtxRef.current) return;
@@ -819,16 +864,24 @@ export default function App() {
       const rate = playbackRateRef.current || 1.0;
       const elapsed =
         playOffsetRef.current +
-        (audioCtxRef.current
+        (sourceNodeRef.current && audioCtxRef.current
           ? (audioCtxRef.current.currentTime - playStartCtxTimeRef.current) * rate
           : 0);
       stopAudioInternal(false, false);
+      midiEngine.pauseLights();
       playOffsetRef.current = elapsed;
       setCurrentTime(elapsed);
     } else {
       startPlaybackFrom(playOffsetRef.current || currentTime);
     }
   }, [isPlaying, currentTime, stopAudioInternal, startPlaybackFrom]);
+
+  const handleStopPlayback = useCallback(() => {
+    isScrubbingRef.current = false;
+    resumeAfterScrubRef.current = false;
+    stopAudioInternal(true, true);
+    midiEngine.pauseLights();
+  }, [stopAudioInternal]);
 
   const handlePlaybackRateChange = useCallback(
     (nextRate) => {
@@ -850,17 +903,34 @@ export default function App() {
   );
 
   const handleSeek = useCallback(
-    (newTime) => {
+    (newTime, options) => {
       const dur = activeSongRef.current?.duration || 0;
       const clamped = Math.max(0, Math.min(dur, newTime));
+      if (options?.scrubbing) {
+        if (!isScrubbingRef.current) {
+          isScrubbingRef.current = true;
+          resumeAfterScrubRef.current = isPlaying;
+          if (isPlaying) {
+            stopAudioInternal(false, false);
+          }
+        }
+        playOffsetRef.current = clamped;
+        notifyPlayhead(clamped);
+        setCurrentTime(clamped);
+        return;
+      }
+
+      const shouldPlay = isPlaying || resumeAfterScrubRef.current;
+      isScrubbingRef.current = false;
+      resumeAfterScrubRef.current = false;
       playOffsetRef.current = clamped;
       notifyPlayhead(clamped);
       setCurrentTime(clamped);
-      if (isPlaying) {
+      if (shouldPlay) {
         startPlaybackFrom(clamped);
       }
     },
-    [isPlaying, startPlaybackFrom, notifyPlayhead]
+    [isPlaying, stopAudioInternal, startPlaybackFrom, notifyPlayhead]
   );
 
   // Update the currently active Song item inside show.items
@@ -927,6 +997,12 @@ export default function App() {
         showToast('Could not read file path for dropped audio.');
         return;
       }
+      if (project.projectDir) {
+        // A project is open: the dropped song joins it (and is copied into its audio folder).
+        await addSongRef.current({ filePath, fileName });
+        return;
+      }
+      if (!(await project.confirmDiscard('Dropping a song starts a new show.'))) return;
       stopAudioInternal(true, true);
       clearHistory();
       const analysis = await decodeSongAudio(filePath, { adding: true });
@@ -962,10 +1038,11 @@ export default function App() {
       };
 
       setShow(freshShow);
+      project.attach(freshShow, null, { saved: false });
       setActiveTab('editor');
       showToast(`Started new show "${cleanTitle}" (${analysis.bpm} BPM, ${analysis.sections.length} sections)`);
     },
-    [stopAudioInternal, clearHistory, decodeSongAudio, showToast]
+    [stopAudioInternal, clearHistory, decodeSongAudio, showToast, project.projectDir, project.confirmDiscard, project.attach]
   );
 
   // External file drag-and-drop overlay state (only for OS file drags, never internal cue drags)
@@ -1006,20 +1083,46 @@ export default function App() {
       fileDragDepthRef.current = 0;
       setIsFileDragging(false);
 
-      const file = e.dataTransfer?.files?.[0];
-      if (!file) return;
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
 
-      const isAudio =
-        (file.type && file.type.startsWith('audio/')) ||
-        /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(file.name || '');
-
-      if (!isAudio) {
-        showToast('Drop an audio file (MP3, WAV, OGG, FLAC, M4A, AAC) to start a new show.');
+      const sharedFile = files.find((file) => isSharedFile(file.name || ''));
+      if (sharedFile) {
+        const sharedPath = window.kohadaAPI?.getPathForFile?.(sharedFile);
+        if (sharedPath) void openSharedRef.current(sharedPath);
         return;
       }
 
-      const filePath = window.kohadaAPI?.getPathForFile?.(file) || file.path || '';
-      handleCreateShowFromAudioFile(filePath, file.name);
+      const audioFiles = files.filter(
+        (file) =>
+          (file.type && file.type.startsWith('audio/')) ||
+          /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(file.name || '')
+      );
+
+      if (!audioFiles.length) {
+        showToast('Drop audio files (MP3, WAV, OGG, FLAC, M4A, AAC) to add them to the show, or a shared .kproject / .ksong file.');
+        return;
+      }
+
+      const presets = audioFiles
+        .map((file) => ({
+          filePath: window.kohadaAPI?.getPathForFile?.(file) || file.path || '',
+          fileName: file.name,
+        }))
+        .filter((p) => Boolean(p.filePath))
+        .sort((a, b) =>
+          (a.fileName || '').localeCompare(b.fileName || '', undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          })
+        );
+
+      if (!presets.length) {
+        showToast('Could not read file path for dropped audio.');
+        return;
+      }
+
+      void addSongRef.current(presets);
     };
 
     window.addEventListener('dragenter', onDragEnter);
@@ -1034,47 +1137,143 @@ export default function App() {
     };
   }, [handleCreateShowFromAudioFile, showToast]);
 
-  // Add a song to the current Show (or start a show if empty)
-  const handleAddSongToShow = async () => {
+  // Add one or more songs to the current Show (or start a show if empty)
+  const handleAddSongToShow = async (preset) => {
     stopAudioInternal(true, true);
-    const picked = await window.kohadaAPI.openAudioDialog();
-    if (!picked) return;
-    const analysis = await decodeSongAudio(picked.filePath, { adding: true });
-    if (!analysis) return;
+    const firstSongPath =
+      (showRef.current?.items || []).find((it) => it.kind === 'song' && it.audioPath)?.audioPath ||
+      showRef.current?.audioPath ||
+      undefined;
+    let chosenList = [];
+    if (Array.isArray(preset)) {
+      chosenList = preset.filter((p) => p && typeof p.filePath === 'string');
+    } else if (preset && typeof preset.filePath === 'string') {
+      chosenList = [preset];
+    } else if (window.kohadaAPI?.openAudioFilesDialog) {
+      chosenList = (await window.kohadaAPI.openAudioFilesDialog(firstSongPath)) || [];
+    } else {
+      const single = await window.kohadaAPI.openAudioDialog(firstSongPath);
+      if (single) chosenList = [single];
+    }
+    if (!chosenList.length) return;
 
-    const cleanTitle = (picked.fileName || 'New Song').replace(/\.[^.]+$/, '');
-    const songItem = {
-      id: `song_${Date.now()}`,
-      kind: 'song',
-      title: cleanTitle,
-      audioPath: picked.filePath,
-      audioName: picked.fileName,
-      duration: Number(analysis.duration.toFixed(2)),
-      bpm: analysis.bpm,
-      sections: analysis.sections,
-      events: [],
-      markers: [],
-    };
+    const baseTs = Date.now();
+    let addedCount = 0;
+    let firstAdded = null;
+    for (let i = 0; i < chosenList.length; i++) {
+      const chosen = chosenList[i];
+      // With a project open the file is copied into <project>/audio first.
+      const picked = await project.importAudio(chosen.filePath);
+      if (!picked) continue;
+      const analysis = await decodeSongAudio(picked.filePath, { adding: true });
+      if (!analysis) continue;
 
-    recordUndoSnapshot(showRef.current);
-    setShow((prev) => {
-      const nextItems = [...(prev.items || []), songItem];
-      return {
-        ...prev,
-        title: prev.items?.length ? prev.title : cleanTitle,
-        items: nextItems,
-        activeItemId: songItem.id,
-        audioPath: songItem.audioPath,
-        audioName: songItem.audioName,
-        duration: songItem.duration,
-        bpm: songItem.bpm,
-        sections: songItem.sections,
-        events: songItem.events,
-        updatedAt: Date.now(),
+      const cleanTitle = (picked.fileName || 'New Song').replace(/\.[^.]+$/, '');
+      const songItem = {
+        id: `song_${baseTs}_${i}`,
+        kind: 'song',
+        title: cleanTitle,
+        audioPath: picked.filePath,
+        audioName: picked.fileName,
+        duration: Number(analysis.duration.toFixed(2)),
+        bpm: analysis.bpm,
+        sections: analysis.sections,
+        events: [],
+        markers: [],
       };
-    });
+      if (addedCount === 0) {
+        recordUndoSnapshot(showRef.current);
+        firstAdded = songItem;
+      }
+      addedCount++;
+      setShow((prev) => {
+        const nextItems = [...(prev.items || []), songItem];
+        return {
+          ...prev,
+          title: prev.items?.length ? prev.title : songItem.title,
+          items: nextItems,
+          activeItemId: songItem.id,
+          audioPath: songItem.audioPath,
+          audioName: songItem.audioName,
+          duration: songItem.duration,
+          bpm: songItem.bpm,
+          sections: songItem.sections,
+          events: songItem.events,
+          updatedAt: Date.now(),
+        };
+      });
+    }
+    if (!addedCount || !firstAdded) return;
+
     setActiveTab('editor');
-    showToast(`Added "${cleanTitle}" (${analysis.bpm} BPM, ${analysis.sections.length} sections)`);
+    if (addedCount === 1) {
+      showToast(`Added "${firstAdded.title}" (${firstAdded.bpm} BPM, ${firstAdded.sections.length} sections)`);
+    } else {
+      showToast(`Added ${addedCount} songs to show`);
+    }
+  };
+
+  const openSharedRef = useRef(() => {});
+  const addSongRef = useRef(handleAddSongToShow);
+  addSongRef.current = handleAddSongToShow;
+
+  // Replace the audio file of the active song. The song keeps its id and cues;
+  // because the timing may no longer match, its cues are flagged for review.
+  const handleReplaceSongAudio = async () => {
+    const song = activeSongRef.current;
+    if (!song || song.kind !== 'song') return;
+    const chosen = await window.kohadaAPI.openAudioDialog(song.audioPath || undefined);
+    if (!chosen) return;
+    const picked = await project.importAudio(chosen.filePath);
+    if (!picked) return;
+    if (picked.filePath === song.audioPath) {
+      showToast('This song already uses that file.');
+      return;
+    }
+    stopAudioInternal(true, true);
+    const analysis = await decodeSongAudio(picked.filePath);
+    if (!analysis) {
+      decodeSongAudio(song.audioPath);
+      return;
+    }
+    const duration = Number(analysis.duration.toFixed(2));
+    recordUndoSnapshot(showRef.current);
+    setShow((prev) => ({
+      ...prev,
+      items: (prev.items || []).map((it) =>
+        it.id === song.id
+          ? {
+              ...it,
+              audioPath: picked.filePath,
+              audioName: picked.fileName,
+              duration,
+              cuesNeedReview: (it.events || []).length > 0 ? true : it.cuesNeedReview,
+            }
+          : it
+      ),
+      ...(prev.activeItemId === song.id
+        ? { audioPath: picked.filePath, audioName: picked.fileName, duration }
+        : {}),
+      updatedAt: Date.now(),
+    }));
+    showToast(
+      (song.events || []).length > 0
+        ? `Replaced the audio of "${song.title}". Its cues are flagged for review.`
+        : `Replaced the audio of "${song.title}".`
+    );
+  };
+
+  const handleMarkCuesReviewed = (songId) => {
+    recordUndoSnapshot(showRef.current);
+    setShow((prev) => ({
+      ...prev,
+      items: (prev.items || []).map((it) => {
+        if (it.id !== songId || !it.cuesNeedReview) return it;
+        const { cuesNeedReview: _flag, ...rest } = it;
+        return rest;
+      }),
+      updatedAt: Date.now(),
+    }));
   };
 
   // Insert a Break right after the currently active item
@@ -1167,6 +1366,16 @@ export default function App() {
         }
         audioPath = picked.filePath;
         audioName = picked.fileName;
+      }
+
+      if (audioPath) {
+        // With a project open, audio from outside is copied into <project>/audio.
+        const local = await project.importAudio(audioPath);
+        if (!local) return;
+        if (local.filePath !== audioPath) {
+          audioPath = local.filePath;
+          audioName = local.fileName;
+        }
       }
 
       stopAudioInternal(true, true);
@@ -1325,18 +1534,10 @@ export default function App() {
   };
 
   // Save / Load / Export Shows
-  const handleSaveShow = useCallback(async () => {
-    const currentShow = showRef.current;
-    if (!currentShow?.items?.length) {
-      showToast('Add at least one song before saving a show.');
-      return;
-    }
-    const saved = await window.kohadaAPI.saveShow(currentShow);
-    setShow((latest) => latest === currentShow ? { ...latest, id: saved.id, updatedAt: saved.updatedAt } : latest);
-    const list = await window.kohadaAPI.listShows();
-    setSavedShows((list || []).map(normalizeShow));
-    showToast(`Saved "${saved.title}"!`);
-  }, [showToast]);
+  // Save writes show.kshow.json in the project folder; a show without a
+  // project folder (new, legacy, imported, restored) goes through Save As.
+  const handleSaveShow = useCallback(() => project.save(), [project.save]);
+  const handleSaveShowAs = useCallback(() => project.saveAs(), [project.saveAs]);
 
   // Global Ctrl+S / Cmd+S shortcut to save current progress from anywhere in the app
   useEffect(() => {
@@ -1344,44 +1545,148 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (!e.repeat) {
-          handleSaveShow();
+          if (e.shiftKey) handleSaveShowAs();
+          else handleSaveShow();
         }
       }
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [handleSaveShow]);
+  }, [handleSaveShow, handleSaveShowAs]);
 
   const handleDeleteShow = async (id) => {
     await window.kohadaAPI.deleteShow(id);
-    const list = await window.kohadaAPI.listShows();
-    setSavedShows((list || []).map(normalizeShow));
+    await refreshLibrary();
     showToast('Show deleted.');
   };
 
-  const handleEditShow = async (targetShow) => {
+  // The launcher's copy of a show can be older than what was just saved
+  // (e.g. "Save" chosen in the unsaved-changes prompt): always open the latest.
+  const latestLibraryEntry = async (target) => {
+    const list = await refreshLibrary();
+    return (
+      list.find((s) => s.id === target.id && (s.projectDir || null) === (target.projectDir || null)) ||
+      target
+    );
+  };
+
+  const handleEditShow = async (targetShow, { saved = true } = {}) => {
+    if (!(await project.confirmDiscard())) return false;
     stopAudioInternal(true, true);
     clearHistory();
-    const norm = normalizeShow(targetShow);
+    const source = saved
+      ? { ...(await latestLibraryEntry(targetShow)), activeItemId: targetShow.activeItemId }
+      : targetShow;
+    const opened = splitProject(source);
+    const norm = normalizeShow(opened.show);
+    project.attach(norm, opened.projectDir, { saved });
     setLoopRange(null);
+    showRef.current = norm;
     setShow(norm);
     const item = norm.items.find((i) => i.id === norm.activeItemId) || norm.items[0];
     activeSongRef.current = item?.kind === 'song' ? item : null;
     await decodeSongAudio(activeSongRef.current?.audioPath);
     setActiveTab('editor');
+    return true;
+  };
+
+  const handleOpenProject = async (mode = 'folder') => {
+    const entry = await project.pickProject(mode);
+    if (!entry) return;
+    if (await handleEditShow(entry)) showToast(`Opened project "${entry.title}" from ${entry.projectDir}`);
+  };
+
+  // Sharing: .kproject / .ksong files and missing audio (see lib/useShare)
+  const applyShareEdit = (next) => {
+    const norm = normalizeShow(next);
+    recordUndoSnapshot(showRef.current);
+    stopAudioInternal(true, true);
+    setSelectedEventId(null);
+    showRef.current = norm;
+    setShow(norm);
+    const item = norm.items.find((i) => i.id === norm.activeItemId) || norm.items[0];
+    activeSongRef.current = item?.kind === 'song' ? item : null;
+    void decodeSongAudio(activeSongRef.current?.audioPath);
+    setActiveTab('editor');
+    return norm;
+  };
+  const share = useShare({
+    show,
+    showRef,
+    projectDir: project.projectDir,
+    savedShows,
+    kohadaShow,
+    saveProject: project.save,
+    openEntry: handleEditShow,
+    refreshLibrary,
+    applyEdit: applyShareEdit,
+    undo: handleUndo,
+  });
+  openSharedRef.current = share.open;
+
+  // A project received from someone brings its own light palette. It is used when
+  // no Kohada .asset is loaded here, and offered when the loaded one differs.
+  const ownAssetRef = useRef(null);
+  if (kohadaShow?.sourcePath) ownAssetRef.current = kohadaShow;
+  const assetReady = !!kohadaShow;
+  useEffect(() => {
+    if (!assetReady) return undefined;
+    let current = true;
+    const use = (asset) => {
+      setKohadaShow(asset);
+      midiEngine.setPageCount(asset.pages?.length || 4);
+    };
+    share.loadPalette(project.projectDir).then((received) => {
+      if (!current) return;
+      const own = ownAssetRef.current;
+      setKohadaShow((prev) => {
+        const next = own || received || (prev?.fromShare ? createFallbackKohadaShow() : prev);
+        midiEngine.setPageCount(next.pages?.length || 4);
+        return next;
+      });
+      if (own && received && share.looksOf(own) !== share.looksOf(received)) {
+        toast(`This project was made with the light palette "${received.showName}", which differs from yours.`, {
+          id: 'share-palette',
+          duration: 15000,
+          action: { label: 'Use theirs here', onClick: () => use(received) },
+        });
+      }
+    });
+    return () => {
+      current = false;
+      toast.dismiss('share-palette');
+    };
+  }, [project.projectDir, assetReady]);
+
+  const handleLocateProject = async (entry) => {
+    const res = await window.kohadaAPI.locateProject(entry.projectDir);
+    if (res.status === 'error') showToast(res.message);
+    await refreshLibrary();
+    if (res.status === 'opened') showToast(`Found "${res.show.title}" in ${res.show.projectDir}`);
+  };
+
+  // Removes a project from the list only. Nothing on disk is deleted.
+  const handleForgetProject = async (entry) => {
+    await window.kohadaAPI.forgetProject(entry.projectDir);
+    if (project.projectDir === entry.projectDir) project.detach();
+    await refreshLibrary();
+    showToast(`Removed "${entry.title}" from the list. Its folder was not touched: ${entry.projectDir}`);
   };
 
   const inspectItem = async (target, item, time = 0) => {
     setLeftDockTab('show');
     setShowLeftDock(true);
-    await handleEditShow({ ...target, activeItemId: item.id });
+    if (!(await handleEditShow({ ...target, activeItemId: item.id }))) return;
     if (item.kind === 'song') handleSeek(time);
   };
 
-  const rehearse = (target, from, to) => {
+  const rehearse = async (target, from, to) => {
+    if (!(await project.confirmDiscard())) return;
+    const opened = splitProject(await latestLibraryEntry(target));
     stopAudioInternal(true, true);
     clearHistory();
-    const selected = { ...target, activeItemId: from.id };
+    const selected = { ...opened.show, activeItemId: from.id };
+    project.attach(selected, opened.projectDir);
     showRef.current = selected;
     setShow(selected);
     setLeftDockTab('show');
@@ -1394,25 +1699,26 @@ export default function App() {
   };
 
   const handleLaunchShow = async (targetShow) => {
-    await handleEditShow(targetShow);
+    if (!(await handleEditShow(targetShow))) return;
     isPlayingShowRef.current = true;
     setIsPlayingShow(true);
     await playShowItemAtIndex(0);
   };
 
   const handleExportKShow = async (targetShow = show) => {
-    const outPath = await window.kohadaAPI.exportKShow(targetShow);
+    const outPath = await window.kohadaAPI.exportKShow(splitProject(targetShow).show);
     if (outPath) showToast(`Exported show to ${outPath}`);
   };
 
   const handleImportKShow = async () => {
     const imported = await window.kohadaAPI.importKShow();
     if (!imported) return;
-    const saved = await window.kohadaAPI.saveShow(normalizeShow(imported));
-    const list = await window.kohadaAPI.listShows();
-    setSavedShows((list || []).map(normalizeShow));
-    await handleEditShow(saved);
-    showToast(`Imported "${saved.title}"!`);
+    // An imported file opens as a new, unsaved show (own id, song ids kept);
+    // Save puts it in a project folder and offers to collect its audio.
+    const copy = { ...normalizeShow(imported), id: `show_${Date.now()}` };
+    if (await handleEditShow(copy, { saved: false })) {
+      showToast(`Imported "${copy.title}". Save it (Ctrl+S) to give it a project folder.`);
+    }
   };
 
   const handleExportMidi = async (targetShow = activeSong || show) => {
@@ -1426,8 +1732,12 @@ export default function App() {
   };
 
   // Metal Show Foundation Planner
+  const plannerAnalysis = activeSong?.audioPath && audioRef.current?.path === activeSong.audioPath
+    ? audioRef.current.analysis : undefined;
   const handleAutoFillCues = (options = {}) => {
-    const song = activeSongRef.current;
+    const current = activeSongRef.current;
+    const song = options.useDetected && plannerAnalysis && current?.audioPath === activeSong?.audioPath
+      ? { ...current, bpm: plannerAnalysis.bpm, sections: plannerAnalysis.sections } : current;
     if (!song?.sections?.length || !kohadaShow?.pages?.length) return;
     const { events, summary } = generateMetalShowPlan({
       show: song,
@@ -1437,7 +1747,9 @@ export default function App() {
       layers: options.layers || { cues: true, hits: true, colors: true, fx: true },
       replaceSelectedLayers: options.replaceSelectedLayers !== false,
       sectionIds: options.sectionIds || null,
-      transients,
+      music: plannerAnalysis?.music,
+      seed: options.seed,
+      transients: plannerAnalysis?.transients,
     });
 
     handleUpdateActiveSong({ ...song, events }, { recordHistory: true });
@@ -1612,7 +1924,18 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TitleBar activeTab={activeTab} showTitle={show.title} />
+      <TitleBar
+        activeTab={activeTab}
+        showTitle={show.title}
+        dirty={project.dirty}
+        projectDir={project.projectDir}
+        reviewNotice={
+          activeItem?.kind === 'song' && activeItem.cuesNeedReview
+            ? `Audio replaced: review the cues of "${activeItem.title}"`
+            : undefined
+        }
+        onClearReview={() => handleMarkCuesReviewed(activeItem?.id)}
+      />
 
       <div className="app-body">
         {/* Slim 44px Left Native Activity Rail */}
@@ -1666,13 +1989,30 @@ export default function App() {
           <button
             className="rail-btn"
             onClick={handleSaveShow}
-            disabled={!show.items?.length}
-            title="Save Show (Ctrl+S)"
+            data-testid="save-project"
+            title={
+              project.projectDir
+                ? `Save Project (Ctrl+S)${project.dirty ? ' · unsaved changes' : ''}\n${project.projectDir}`
+                : 'Save Project (Ctrl+S): choose a project folder'
+            }
           >
-            <Save size={15} />
+            <Save size={15} color={project.dirty ? 'var(--accent)' : undefined} />
+            <span className={`rail-led ${project.dirty ? 'on' : ''}`} style={project.dirty ? undefined : { display: 'none' }} />
+          </button>
+          <button
+            className="rail-btn"
+            onClick={handleSaveShowAs}
+            data-testid="save-project-as"
+            title="Save Project As… (Ctrl+Shift+S): choose or create a project folder"
+          >
+            <SaveAll size={15} />
           </button>
 
-          <ShowHistory show={show} savedShows={savedShows} onRestore={handleEditShow} />
+          <ShowHistory
+            show={show}
+            savedShows={savedShows}
+            onRestore={(copy) => handleEditShow(copy, { saved: false })}
+          />
 
           {/* File Popover */}
           <div style={{ position: 'relative' }}>
@@ -1689,7 +2029,76 @@ export default function App() {
             {showFileMenu && (
               <>
                 <div style={{ position: 'fixed', inset: 0, zIndex: 90 }} onClick={() => setShowFileMenu(false)} />
-                <div className="native-menu" style={{ left: 46, bottom: 0, top: 'auto', width: 215 }}>
+                <div className="native-menu" style={{ left: 46, bottom: 0, top: 'auto', width: 250 }}>
+                  <button className="native-menu-item" onClick={() => { setShowFileMenu(false); handleSaveShow(); }}>
+                    <Save size={12} />
+                    <span>Save Project (Ctrl+S)</span>
+                  </button>
+                  <button className="native-menu-item" onClick={() => { setShowFileMenu(false); handleSaveShowAs(); }}>
+                    <SaveAll size={12} />
+                    <span>Save Project As… (Ctrl+Shift+S)</span>
+                  </button>
+                  <button className="native-menu-item" onClick={() => { setShowFileMenu(false); handleOpenProject('folder'); }}>
+                    <FolderOpen size={12} />
+                    <span>Open Project Folder…</span>
+                  </button>
+                  <button className="native-menu-item" onClick={() => { setShowFileMenu(false); handleOpenProject('file'); }}>
+                    <FileJson size={12} />
+                    <span>Open Project File (show.kshow.json)…</span>
+                  </button>
+                  <button
+                    className="native-menu-item"
+                    disabled={!show.items?.length}
+                    onClick={() => { setShowFileMenu(false); project.collect(); }}
+                  >
+                    <FolderInput size={12} />
+                    <span>Collect Files into Project…</span>
+                  </button>
+                  <button
+                    className="native-menu-item"
+                    disabled={!project.projectDir}
+                    onClick={() => { setShowFileMenu(false); window.kohadaAPI.revealProject(project.projectDir); }}
+                  >
+                    <FolderSearch size={12} />
+                    <span>Show Project Folder</span>
+                  </button>
+                  <div className="native-menu-sep" />
+                  <button
+                    className="native-menu-item"
+                    data-testid="menu-send-project"
+                    disabled={!show.items?.length}
+                    onClick={() => { setShowFileMenu(false); share.send('project', show); }}
+                  >
+                    <Send size={12} />
+                    <span>Send Project to Someone…</span>
+                  </button>
+                  <button
+                    className="native-menu-item"
+                    data-testid="menu-send-song"
+                    disabled={activeItem?.kind !== 'song'}
+                    onClick={() => { setShowFileMenu(false); share.send('song', show, activeItem.id); }}
+                  >
+                    <Send size={12} />
+                    <span>Send This Song to Someone…</span>
+                  </button>
+                  <button
+                    className="native-menu-item"
+                    data-testid="menu-open-shared"
+                    onClick={() => { setShowFileMenu(false); share.open(); }}
+                  >
+                    <Inbox size={12} />
+                    <span>Open Shared Project or Song…</span>
+                  </button>
+                  <button
+                    className="native-menu-item"
+                    data-testid="menu-find-audio"
+                    disabled={!show.items?.length}
+                    onClick={() => { setShowFileMenu(false); share.findMissing(); }}
+                  >
+                    <FileSearch size={12} />
+                    <span>Find Missing Audio…</span>
+                  </button>
+                  <div className="native-menu-sep" />
                   <button
                     className="native-menu-item"
                     onClick={() => {
@@ -1710,7 +2119,29 @@ export default function App() {
                     <FileJson size={12} />
                     <span>Import Show Plan (.kplan)</span>
                   </button>
+                  <button
+                    className="native-menu-item"
+                    disabled={activeItem?.kind !== 'song'}
+                    onClick={() => {
+                      setShowFileMenu(false);
+                      handleReplaceSongAudio();
+                    }}
+                  >
+                    <Replace size={12} />
+                    <span>Replace Song Audio…</span>
+                  </button>
                   <div className="native-menu-sep" />
+                  <button
+                    className="native-menu-item"
+                    disabled={!show.items?.length}
+                    onClick={() => {
+                      setShowFileMenu(false);
+                      setExportBundleShow(show);
+                    }}
+                  >
+                    <Package size={12} />
+                    <span>Export Show Bundle (.kshowbundle)…</span>
+                  </button>
                   <button
                     className="native-menu-item"
                     disabled={!activeSong?.audioPath}
@@ -1826,7 +2257,11 @@ export default function App() {
                         onRemoveItem={handleRemoveShowItem}
                         isPlayingShow={isPlayingShow}
                         onPlayWholeShow={handlePlayWholeShow}
-                        onStopShow={() => stopAudioInternal(true, true)}
+                        onStopShow={handleStopPlayback}
+                        onExportBundle={() => setExportBundleShow(show)}
+                        onSendSong={(id) => share.send('song', show, id)}
+                        onSendProject={() => share.send('project', show)}
+                        onOpenShared={() => share.open()}
                       />
                     ) : (
                       <LightPalette
@@ -1872,6 +2307,7 @@ export default function App() {
                   kohadaShow={kohadaShow}
                   peaks={peaks}
                   transients={transients}
+                  plannerAnalysis={plannerAnalysis}
                   isPlaying={isPlaying}
                   currentTime={currentTime}
                   subscribePlayhead={subscribePlayhead}
@@ -1887,7 +2323,7 @@ export default function App() {
                   cueTransitions={cueTransitions}
                   hoverPreview={hoverPreview}
                   onPlayPause={handlePlayPause}
-                  onStop={() => stopAudioInternal(true, true)}
+                  onStop={handleStopPlayback}
                   onSeek={handleSeek}
                   onImportAudio={handleAddSongToShow}
                   onImportShowPlan={handleImportShowPlan}
@@ -1911,6 +2347,10 @@ export default function App() {
         {activeTab === 'launcher' && (
           <ShowLauncher
             shows={savedShows}
+            missingProjects={missingProjects}
+            onOpenProject={() => handleOpenProject('folder')}
+            onLocateProject={handleLocateProject}
+            onForgetProject={handleForgetProject}
             asset={kohadaShow}
             midiReady={midiOutputs.some((out) => out.id === selectedPortId && out.state === 'connected')}
             onInspectItem={inspectItem}
@@ -1926,19 +2366,25 @@ export default function App() {
             liveStageState={liveStageState}
             onLaunchShow={handleLaunchShow}
             onPlayPause={handlePlayPause}
-            onStop={() => stopAudioInternal(true, true)}
+            onStop={handleStopPlayback}
             onEditShow={handleEditShow}
             onDeleteShow={handleDeleteShow}
             onExportKShow={handleExportKShow}
             onExportMidi={handleExportMidi}
-            onNewShow={() => {
+            onExportBundle={(target) => setExportBundleShow(target)}
+            onNewShow={async () => {
+              if (!(await project.confirmDiscard('You are starting a new show.'))) return;
               stopAudioInternal(true, true);
               clearHistory();
-              setShow(createEmptyShow());
+              const fresh = createEmptyShow();
+              setShow(fresh);
+              project.attach(fresh, null, { saved: false });
               decodeSongAudio(null);
               setActiveTab('editor');
             }}
             onImportKShow={handleImportKShow}
+            onOpenShared={() => share.open()}
+            onSendProject={(target) => share.send('project', target.id === show.id ? show : target)}
           />
         )}
 
@@ -2007,15 +2453,28 @@ export default function App() {
             }}
           >
             <div style={{ fontSize: 20, fontWeight: 700, color: '#f8fafc', marginBottom: 8 }}>
-              Drop Song to Start a New Show
+              Drop Songs to Add to This Show
             </div>
             <div style={{ fontSize: 12.5, color: '#94a3b8' }}>
               MP3, WAV, OGG, FLAC, M4A, or AAC — auto-analyzes BPM &amp; sections
+              <br />
+              or a .kproject / .ksong file someone sent you
             </div>
           </div>
         </div>
       )}
 
+      {exportBundleShow && (
+        <ExportBundleDialog
+          show={exportBundleShow}
+          assetPath={kohadaShow?.sourcePath || null}
+          projectDir={exportBundleShow === show ? project.projectDir : exportBundleShow.projectDir || null}
+          onClose={() => setExportBundleShow(null)}
+        />
+      )}
+
+      {project.dialogs}
+      {share.dialogs}
       <Toaster />
     </div>
   );

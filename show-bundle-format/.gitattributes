@@ -1,0 +1,2 @@
+# showHash covers the original JSON bytes, including line endings.
+samples/*.kshowbundle/show.json -text
